@@ -2,8 +2,17 @@
 
 このファイルは、このリポジトリで作業する Claude Code（claude.ai/code）向けのガイドです。
 
-P2HACKS ハッカソン用のチームリポジトリ（GitHub org: `p2hacks2026`）。プロダクト名は「ミカタ！」（画面や文書では、この表記にそろえる。Worker 名・R2 バケット名などのコードでは `mikata` を使っている）。
+P2HACKS ハッカソンで作ったアプリの、チームのリポジトリ（`hiraganas/mikata`）。ハッカソンのときのリポジトリ（`p2hacks2026/pre-09`）から、`main` の履歴ごと移した。プロダクト名は「ミカタ！」（画面や文書では、この表記にそろえる。Worker 名・R2 バケット名などのコードでは `mikata` を使っている）。
 pnpm ワークスペースのモノレポ。サーバーの設計は `apps/worker/CLAUDE.md`、画面の作り方は `apps/web/CLAUDE.md` にある（そのディレクトリで作業するときに読み込まれる）。構成やコマンドを変えたら、該当する CLAUDE.md の「コマンド」「ディレクトリ構成」などと `docs/setup.md` も更新すること。
+
+## Issue・PR の番号（#123 など）
+
+**ドキュメントとコードのコメントにある `#149` のような番号は、ハッカソンのときのリポジトリ `p2hacks2026/pre-09` の Issue・PR を指す。** Issue と PR は `hiraganas/mikata` に移していないので、同じ番号でも別のものになる。
+
+- 中身を見るときは、リポジトリを指定する（例: `gh issue view 149 -R p2hacks2026/pre-09`、https://github.com/p2hacks2026/pre-09/issues/149）。
+- `hiraganas/mikata` の Issue・PR を、ドキュメント（`CLAUDE.md` など）に書くときは、見分けられるように `hiraganas/mikata#12` と書く。
+- コードのコメントには、`hiraganas/mikata` の Issue・PR の番号を書かない（`hiraganas/mikata#12` も `#12` も）。番号がなくても分かるように、理由を文で書く。
+- コミットメッセージは、`3aec17e`（移したときの最後のコミット）までが `p2hacks2026/pre-09` の番号。それより後のコミットと、`hiraganas/mikata` の PR の説明（`closes #N` など）・ブランチ名の番号は、`hiraganas/mikata` のもの。
 
 ## このドキュメントの使い方
 

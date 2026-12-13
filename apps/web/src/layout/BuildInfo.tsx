@@ -1,7 +1,7 @@
 import "./BuildInfo.css";
 
-/** アプリのバージョン。正式に公開するまでは、ずっと 0.9 のままにする */
-const APP_VERSION = "0.9";
+/** アプリのバージョン*/
+const APP_VERSION = "1.0";
 
 /** ビルドしたコミットの番号。GitHub Actions のデプロイのときだけ入る（.github/workflows/ci.yml） */
 const COMMIT: string | undefined = import.meta.env.VITE_COMMIT_SHA;
