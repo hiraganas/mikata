@@ -13,17 +13,23 @@ concurrency:
   # PR では古い実行を取り消す。main ではデプロイを途中で止めないように取り消さない
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# 外のアクションは、タグ（v7 など）ではなくコミットで指定する。タグはあとから別の中身に付け替えられるので、
+# アクションのリポジトリが乗っ取られたときに、知らないコードが（デプロイのトークンを持つ deploy でも）動かないようにするため。
+# 版を上げるときは、コミットと、うしろの版のコメントを一緒に直す
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      # persist-credentials: false は、GitHub のトークンを .git に残さないため（あとの手順で git は使わない）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # バージョンはルートの package.json の packageManager から読む
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -57,11 +63,13 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -78,13 +86,19 @@ jobs:
             exit 1
           fi
 
+      # ビルドとデプロイは、手元の pnpm deploy:worker と同じことを 2 つに分けて行う。
+      # ビルドではたくさんのパッケージのコードが動くので、Cloudflare の API トークンを渡さないため
+      - name: ビルド
+        env:
+          # トップ画面の左下に出すビルド番号（apps/web/src/layout/BuildInfo.tsx）
+          VITE_COMMIT_SHA: ${{ github.sha }}
+        run: pnpm --filter @repo/web build
+
       - name: デプロイ
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # トップ画面の左下に出すビルド番号（apps/web/src/layout/BuildInfo.tsx）
-          VITE_COMMIT_SHA: ${{ github.sha }}
-        run: pnpm deploy:worker
+        run: pnpm --filter @repo/worker run deploy
 
       # 部屋の後片付けが動かなかったときの保険。保存してから 1 日たった写真を R2 が消す。
       # 設定は apps/worker/r2-lifecycle.json。set はバケットのルールを丸ごと置き換えるので、毎回実行しても同じになる。
