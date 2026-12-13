@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   acceptReaction,
+  acceptWithin,
   type ClientMessage,
   ClientMessageSchema,
   CloseCode,
@@ -60,7 +61,15 @@ import {
   shuffle,
 } from "./game";
 import { canViewPhoto, newPhotoKey } from "./photo";
-import { DISCORD_BOT_CHECK_INTERVAL_MS } from "./roomConfig";
+import {
+  DISCORD_BOT_CHECK_INTERVAL_MS,
+  MESSAGE_LIMIT,
+  MESSAGE_MAX_LENGTH,
+  MESSAGE_WINDOW_MS,
+  PENDING_CONNECTIONS_MAX,
+  PHOTO_UPLOAD_LIMIT_PER_MINUTE,
+  RESULT_IMAGES_LIMIT_PER_MINUTE,
+} from "./roomConfig";
 import {
   type CommentRow,
   canExclaim,
@@ -74,10 +83,10 @@ import {
 } from "./roomState";
 
 /**
- * WebSocket の attachment（2KB まで）。参加者 ID だけを入れる。
+ * WebSocket の attachment（2KB まで）。hello の前は、つないだ時刻を入れておき、hello のあとは参加者 ID だけを入れる。
  * 観戦している人（Discord でゲームの途中に開いた人）も、ここに観戦者の ID を入れる
  */
-type Attachment = { playerId: PlayerId };
+type Attachment = { connectedAt: number } | { playerId: PlayerId };
 
 /** 参加できなかったときの理由 */
 export type JoinFailure = "full" | "started";
@@ -119,6 +128,9 @@ export type UploadPhotoResult =
   | { ok: true; postId: PostId }
   | { ok: false; reason: "invalid" | "closed" };
 
+/** 写真や結果の画像の本文を読む前に、送ってよい人か確かめた結果。tooMany は、続けて送りすぎている */
+export type UploadCheck = "ok" | "invalid" | "closed" | "tooMany";
+
 /**
  * 結果の写真を VC のチャットに送ってよいか確かめた結果（claimResultPost）。
  * invalid はトークンが正しくない、closed はいまは送れない（ホストでない・結果でない・オフ・もう送った など）、
@@ -139,11 +151,19 @@ export type FindPhotoResult =
   | { ok: true; key: string }
   | { ok: false; reason: "invalid" | "notFound" };
 
-/** 受け取ったメッセージを、JSON として読んでから Zod で確かめる */
+/**
+ * 送りすぎなどで接続を閉じるときの番号（RFC 6455 の「決まりに合わない」）。
+ * CloseCode のものと違い、画面は部屋から出ずにつなぎ直すので、まちがって閉じてもゲームに戻れる
+ */
+const WS_POLICY_VIOLATION = 1008;
+
+/** 受け取ったメッセージを、JSON として読んでから Zod で確かめる。長すぎるものは、読まずに null */
 function parseClientMessage(
   message: string | ArrayBuffer,
 ): ClientMessage | null {
-  if (typeof message !== "string") return null;
+  if (typeof message !== "string" || message.length > MESSAGE_MAX_LENGTH) {
+    return null;
+  }
   let json: unknown;
   try {
     json = JSON.parse(message);
@@ -164,6 +184,12 @@ function send(ws: WebSocket, message: ServerMessage) {
 
 function attachmentOf(ws: WebSocket): Attachment | null {
   return (ws.deserializeAttachment() as Attachment | null) ?? null;
+}
+
+/** この接続の参加者（か観戦者）の ID。まだ hello を送っていなければ null */
+function playerIdOf(ws: WebSocket): PlayerId | null {
+  const attachment = attachmentOf(ws);
+  return attachment && "playerId" in attachment ? attachment.playerId : null;
 }
 
 /** 推測できないトークン（32 バイトの乱数を 16 進数にしたもの） */
@@ -282,6 +308,11 @@ export class Room extends DurableObject<Env> {
    * （CLAUDE.md の「状態はメモリに置かない」の例外。Hibernation で消えても、回数が 0 に戻るだけ）
    */
   private reactionHistory = new Map<PlayerId, number[]>();
+
+  /** 参加者（か観戦者）ごとの、メッセージ・写真・結果の画像を送った時刻。上と同じく、送りすぎを止めるために数えるだけ */
+  private messageHistory = new Map<PlayerId, number[]>();
+  private uploadHistory = new Map<PlayerId, number[]>();
+  private resultImagesHistory = new Map<PlayerId, number[]>();
 
   /**
    * 後片付けで部屋のデータを消したあとか。消したあとに届いた接続の終わりなどで、
@@ -752,6 +783,24 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
+   * 写真の本文を読む前に、送ってよい人か確かめる。参加者でない人や、続けて送りすぎている人が送ってきた大きな本文を、
+   * 読まずに断るため。本文を読んでいるあいだに変わるかもしれないので、保存するとき（uploadPhoto）にもう一度確かめる
+   */
+  async checkUpload(token: SessionToken): Promise<UploadCheck> {
+    if (this.deleted) return "invalid";
+    const uploader = this.uploader(token);
+    if (!uploader.ok) return uploader.reason;
+    return this.acceptSend(
+      this.uploadHistory,
+      uploader.player.id,
+      PHOTO_UPLOAD_LIMIT_PER_MINUTE,
+      60_000,
+    )
+      ? "ok"
+      : "tooMany";
+  }
+
+  /**
    * 写真を R2 に保存し、送った人の投稿の写真にする（posting のあいだだけ）。
    * 1 人 1 枚なので、選び直したら前の写真と置き換え、前の写真は R2 から消す。
    * JPEG か・大きさが上限以下かは、呼ぶ前に Worker（index.ts）で確かめておく
@@ -824,6 +873,21 @@ export class Room extends DurableObject<Env> {
     return { ok: true, key: post.photo_key };
   }
 
+  /** 結果の画像の本文を読む前に、送ってよい人か確かめる（checkUpload と同じ）。読んだあとに claimResultPost で確かめ直す */
+  async checkResultPost(token: SessionToken): Promise<UploadCheck> {
+    if (this.deleted) return "invalid";
+    const poster = this.resultPoster(token);
+    if (!poster.ok) return poster.reason;
+    return this.acceptSend(
+      this.resultImagesHistory,
+      poster.player.id,
+      RESULT_IMAGES_LIMIT_PER_MINUTE,
+      60_000,
+    )
+      ? "ok"
+      : "tooMany";
+  }
+
   /**
    * 結果（result）の写真を VC のチャットに送ってよいか確かめ、送る文の中身を返す。
    * 画像（写真に虫眼鏡を重ねたもの）は、ホストの画面が作って Worker に送り、Worker が Discord に送る
@@ -839,21 +903,9 @@ export class Room extends DurableObject<Env> {
     token: SessionToken,
     postIds: readonly PostId[],
   ): Promise<ClaimResultPostResult> {
-    const player = this.findPlayerByToken(token);
-    if (!player) return { ok: false, reason: "invalid" };
-    const room = this.readRoom();
-    const discord = room?.discord;
-    if (
-      room?.phase !== "result" ||
-      room.resultPosted ||
-      !player.isHost ||
-      !discord?.canPost ||
-      !discord.postToChannel ||
-      // Bot がサーバーにいないと分かっているときは送らない（送っても失敗する）
-      discord.botInGuild === false
-    ) {
-      return { ok: false, reason: "closed" };
-    }
+    const poster = this.resultPoster(token);
+    if (!poster.ok) return poster;
+    const { room, discord } = poster;
     // 送ってきた画像が、ゲームに出た写真と 1 枚ずつ対応しているか
     const posts = this.readGamePosts();
     const ids = new Set(postIds);
@@ -891,6 +943,30 @@ export class Room extends DurableObject<Env> {
           })),
       })),
     };
+  }
+
+  /** 結果の写真を VC のチャットに送ってよい参加者か（claimResultPost の、写真のほかの条件） */
+  private resultPoster(
+    token: SessionToken,
+  ):
+    | { ok: true; player: PlayerRow; room: RoomInfo; discord: DiscordRoomInfo }
+    | { ok: false; reason: "invalid" | "closed" } {
+    const player = this.findPlayerByToken(token);
+    if (!player) return { ok: false, reason: "invalid" };
+    const room = this.readRoom();
+    const discord = room?.discord;
+    if (
+      room?.phase !== "result" ||
+      room.resultPosted ||
+      !player.isHost ||
+      !discord?.canPost ||
+      !discord.postToChannel ||
+      // Bot がサーバーにいないと分かっているときは送らない（送っても失敗する）
+      discord.botInGuild === false
+    ) {
+      return { ok: false, reason: "closed" };
+    }
+    return { ok: true, player, room, discord };
   }
 
   /** 写真をアップロードしてよい参加者か。トークンが正しく、posting のときだけ */
@@ -934,7 +1010,7 @@ export class Room extends DurableObject<Env> {
       );
     }
     for (const ws of this.ctx.getWebSockets()) {
-      if (attachmentOf(ws)?.playerId === player.id) ws.close(code, reason);
+      if (playerIdOf(ws) === player.id) ws.close(code, reason);
     }
     // 空きができたので、部屋がいっぱいで観戦していた人を入れる（Discord の部屋だけ）
     this.promoteWatchers();
@@ -1023,12 +1099,78 @@ export class Room extends DurableObject<Env> {
     // ws.accept() だと Hibernation が効かないので、ctx.acceptWebSocket() を使う。
     // 誰の接続かは、最初の hello でトークンを受け取ってから attachment に入れる
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      connectedAt: Date.now(),
+    } satisfies Attachment);
+    this.dropPendingConnections();
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /**
+   * hello をまだ送っていない接続が多すぎたら、古いものから閉じる。
+   * つなぐだけなら、ルーム ID を知っていればだれでもできるので、そのままにした接続をためこまないようにする
+   */
+  private dropPendingConnections() {
+    const pending = this.ctx
+      .getWebSockets()
+      .filter((ws) => ws.readyState === WebSocket.OPEN)
+      .flatMap((ws) => {
+        const attachment = attachmentOf(ws);
+        return attachment && "connectedAt" in attachment
+          ? [{ ws, connectedAt: attachment.connectedAt }]
+          : [];
+      })
+      .sort((a, b) => a.connectedAt - b.connectedAt);
+    const excess = Math.max(0, pending.length - PENDING_CONNECTIONS_MAX);
+    for (const { ws } of pending.slice(0, excess)) {
+      ws.close(WS_POLICY_VIOLATION, "hello が届きませんでした");
+    }
+  }
+
+  /**
+   * 続けて送りすぎていないか。受け付けるなら、送った時刻を history に残して true を返す。
+   * history はメモリにある（Hibernation で消えても、回数が 0 に戻るだけ）
+   */
+  private acceptSend(
+    history: Map<PlayerId, number[]>,
+    playerId: PlayerId,
+    limit: number,
+    windowMs: number,
+  ): boolean {
+    const sent = acceptWithin(
+      history.get(playerId) ?? [],
+      Date.now(),
+      limit,
+      windowMs,
+    );
+    if (!sent) return false;
+    history.set(playerId, sent);
+    return true;
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    if (this.deleted) return;
+    // こちらから閉じたあとに届いた分は、読まずに捨てる
+    if (this.deleted || ws.readyState !== WebSocket.OPEN) return;
+    const playerId = playerIdOf(ws);
+    // 画面からは届かない量なので、エラーは返さずに閉じる
+    if (
+      playerId &&
+      !this.acceptSend(
+        this.messageHistory,
+        playerId,
+        MESSAGE_LIMIT,
+        MESSAGE_WINDOW_MS,
+      )
+    ) {
+      ws.close(WS_POLICY_VIOLATION, "続けて送りすぎです");
+      return;
+    }
     const parsed = parseClientMessage(message);
+    // 誰の接続か分かるまでは、hello しか受け付けない
+    if (!playerId && parsed?.type !== "hello") {
+      ws.close(CloseCode.InvalidSession, "先に hello を送ってください");
+      return;
+    }
     if (!parsed) {
       send(ws, { type: "error", error: "メッセージの形が正しくありません" });
       return;
@@ -1041,12 +1183,7 @@ export class Room extends DurableObject<Env> {
     const sender = this.senderOf(ws);
     if (!sender) {
       // 観戦している人は、見るだけで、何も送れない
-      send(ws, {
-        type: "error",
-        error: attachmentOf(ws)
-          ? "観戦しているあいだはできません"
-          : "先に hello を送ってください",
-      });
+      send(ws, { type: "error", error: "観戦しているあいだはできません" });
       return;
     }
     switch (parsed.type) {
@@ -1563,7 +1700,7 @@ export class Room extends DurableObject<Env> {
     if (!history) return;
     this.reactionHistory.set(sender.id, history);
     for (const ws of this.ctx.getWebSockets()) {
-      const playerId = attachmentOf(ws)?.playerId;
+      const playerId = playerIdOf(ws);
       if (playerId && playerId !== sender.id) {
         send(ws, { type: "reaction", kind });
       }
@@ -2141,7 +2278,7 @@ export class Room extends DurableObject<Env> {
     }
     // 同じ人の古い接続（別のタブなど）は閉じて、新しい接続を残す
     for (const other of this.ctx.getWebSockets()) {
-      if (other !== ws && attachmentOf(other)?.playerId === person.id) {
+      if (other !== ws && playerIdOf(other) === person.id) {
         other.close(CloseCode.Replaced, "別の画面でつながりました");
       }
     }
@@ -2215,7 +2352,7 @@ export class Room extends DurableObject<Env> {
     );
     return this.ctx.getWebSockets().flatMap((ws): Connection[] => {
       if (ws === closing) return [];
-      const playerId = attachmentOf(ws)?.playerId;
+      const playerId = playerIdOf(ws);
       if (!playerId) return [];
       if (playerIds.has(playerId)) return [{ ws, playerId, watching: false }];
       if (watcherIds.has(playerId)) return [{ ws, playerId, watching: true }];
@@ -2231,7 +2368,7 @@ export class Room extends DurableObject<Env> {
 
   /** この接続の参加者。hello の前や、消された参加者なら null */
   private senderOf(ws: WebSocket): PlayerRow | null {
-    const playerId = attachmentOf(ws)?.playerId;
+    const playerId = playerIdOf(ws);
     if (!playerId) return null;
     return this.readPlayers().find((p) => p.id === playerId) ?? null;
   }

@@ -1,5 +1,6 @@
 import {
   PHOTO_MAX_BYTES,
+  PHOTO_MAX_LONG_SIDE,
   type Phase,
   PhaseSchema,
   RESULT_SUMMARY_FIELD,
@@ -9,7 +10,8 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   canViewPhoto,
-  isJpeg,
+  fitsPhotoSize,
+  jpegSize,
   newPhotoKey,
   readBodyUpTo,
   readResultImages,
@@ -25,18 +27,73 @@ function streamOf(...chunks: number[][]): ReadableStream<Uint8Array> {
   });
 }
 
-describe("isJpeg", () => {
-  it("JPEG の先頭なら true", () => {
-    expect(isJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00]))).toBe(true);
+const SOI = [0xff, 0xd8];
+const EOI = [0xff, 0xd9];
+/** 中身がない APP0（JFIF）の区切り。長さは 4 */
+const APP0 = [0xff, 0xe0, 0x00, 0x04, 0x00, 0x00];
+/** 大きさの区切り（SOF）。marker は、ふつうの JPEG なら C0、プログレッシブなら C2 */
+const sof = (width: number, height: number, marker = 0xc0) => [
+  ...[0xff, marker, 0x00, 0x0b, 0x08],
+  ...[height >> 8, height & 0xff, width >> 8, width & 0xff],
+  ...[0x01, 0x01, 0x11, 0x00],
+];
+
+describe("jpegSize", () => {
+  const sizeOf = (...parts: number[][]) =>
+    jpegSize(new Uint8Array(parts.flat()));
+
+  it("縦横の大きさを読む", () => {
+    expect(sizeOf(SOI, APP0, sof(1600, 1200), EOI)).toEqual({
+      width: 1600,
+      height: 1200,
+    });
   });
 
-  it("PNG・GIF・空のファイル・短すぎるファイルは false", () => {
-    // PNG
-    expect(isJpeg(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(false);
-    // GIF
-    expect(isJpeg(new Uint8Array([0x47, 0x49, 0x46, 0x38]))).toBe(false);
-    expect(isJpeg(new Uint8Array([]))).toBe(false);
-    expect(isJpeg(new Uint8Array([0xff, 0xd8]))).toBe(false);
+  it("プログレッシブや、区切りの前に 0xFF が続くものも読む", () => {
+    expect(sizeOf(SOI, sof(3, 4, 0xc2))).toEqual({ width: 3, height: 4 });
+    expect(sizeOf(SOI, [0xff, 0xff], sof(3, 4))).toEqual({
+      width: 3,
+      height: 4,
+    });
+  });
+
+  it("DHT（C4）は大きさの区切りではないので、飛ばして先を読む", () => {
+    const dht = [0xff, 0xc4, 0x00, 0x09, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0];
+    expect(sizeOf(SOI, dht, sof(3, 4))).toEqual({ width: 3, height: 4 });
+  });
+
+  it("PNG・GIF・空のファイルは null", () => {
+    expect(sizeOf([0x89, 0x50, 0x4e, 0x47])).toBeNull();
+    expect(sizeOf([0x47, 0x49, 0x46, 0x38])).toBeNull();
+    expect(sizeOf([])).toBeNull();
+  });
+
+  it("先頭だけ JPEG に見せかけたものや、途中で切れたものは null", () => {
+    const html = [...new TextEncoder().encode("<script>alert(1)</script>")];
+    expect(sizeOf(SOI)).toBeNull();
+    expect(sizeOf(SOI, [0xff], html)).toBeNull();
+    expect(sizeOf(SOI, html)).toBeNull();
+    expect(sizeOf(SOI, APP0)).toBeNull();
+    expect(sizeOf(SOI, APP0, sof(3, 4).slice(0, 7))).toBeNull();
+    // 長さが足りない区切り（0 のままだと、同じところを読み続けてしまう）
+    expect(sizeOf(SOI, [0xff, 0xe0, 0x00, 0x00], sof(3, 4))).toBeNull();
+  });
+
+  it("大きさより先に画像のデータか終わりが来るもの・大きさが 0 のものは null", () => {
+    expect(sizeOf(SOI, [0xff, 0xda, 0x00, 0x02], sof(3, 4))).toBeNull();
+    expect(sizeOf(SOI, EOI, sof(3, 4))).toBeNull();
+    expect(sizeOf(SOI, sof(0, 4))).toBeNull();
+    expect(sizeOf(SOI, sof(3, 0))).toBeNull();
+  });
+});
+
+describe("fitsPhotoSize", () => {
+  it("長い辺が上限までなら受け付ける（縦長でも横長でも）", () => {
+    const max = PHOTO_MAX_LONG_SIDE;
+    expect(fitsPhotoSize({ width: max, height: 1 })).toBe(true);
+    expect(fitsPhotoSize({ width: 1, height: max })).toBe(true);
+    expect(fitsPhotoSize({ width: max + 1, height: 1 })).toBe(false);
+    expect(fitsPhotoSize({ width: 1, height: max + 1 })).toBe(false);
   });
 });
 
@@ -108,9 +165,10 @@ describe("canViewPhoto", () => {
 });
 
 describe("readResultImages", () => {
-  const jpeg = (size = 8) => {
+  /** size バイトの JPEG（大きさの区切りのあとは 0） */
+  const jpeg = (size = 32, width = 4, height = 3) => {
     const bytes = new Uint8Array(size);
-    bytes.set([0xff, 0xd8, 0xff]);
+    bytes.set([...SOI, ...sof(width, height)]);
     return new Blob([bytes], { type: "image/jpeg" });
   };
   const formOf = (...entries: [string, Blob | string][]) => {
@@ -124,18 +182,27 @@ describe("readResultImages", () => {
 
   it("投稿 ID ごとの JPEG を読む", async () => {
     const images = await readResultImages(
-      formOf(["post-a", jpeg()], ["post-b", jpeg(16)]),
+      formOf(["post-a", jpeg()], ["post-b", jpeg(40)]),
     );
     expect([...(images?.photos.keys() ?? [])]).toEqual(["post-a", "post-b"]);
-    expect(images?.photos.get("post-b")?.byteLength).toBe(16);
+    expect(images?.photos.get("post-b")?.byteLength).toBe(40);
     expect(images?.summary).toBeNull();
   });
 
   it("まとめ画像は、写真とは分けて読む", async () => {
     const images = await readResultImages(
-      formOf(["post-a", jpeg()], [RESULT_SUMMARY_FIELD, jpeg(32)]),
+      formOf(["post-a", jpeg()], [RESULT_SUMMARY_FIELD, jpeg(40)]),
     );
     expect([...(images?.photos.keys() ?? [])]).toEqual(["post-a"]);
+    expect(images?.summary?.byteLength).toBe(40);
+  });
+
+  it("縦横の上限は写真だけに付ける（まとめ画像は、写真を並べるので縦に長い）", async () => {
+    const tall = jpeg(32, 10, PHOTO_MAX_LONG_SIDE + 1);
+    expect(await readResultImages(formOf(["post-a", tall]))).toBeNull();
+    const images = await readResultImages(
+      formOf(["post-a", jpeg()], [RESULT_SUMMARY_FIELD, tall]),
+    );
     expect(images?.summary?.byteLength).toBe(32);
   });
 

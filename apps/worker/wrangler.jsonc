@@ -28,6 +28,30 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room", "RoomRegistry"] }
   ],
+  // 同じ IP アドレスから 1 分に何回まで受け付けるか（src/rateLimit.ts。決まりごとは CLAUDE.md の「送りすぎの制限」）。
+  // 仮の値。学校や会場の Wi-Fi では大勢が同じ IP アドレスになるので、ふつうに遊ぶ人は届かない大きさにしている。
+  // Cloudflare の拠点ごとの、おおよその回数で止まる。
+  // namespace_id は、同じ Cloudflare アカウントのほかの Worker と重ならない数字にする（重なると、回数を一緒に数える）。
+  "ratelimits": [
+    // 部屋を作る
+    {
+      "name": "ROOM_CREATE_LIMITER",
+      "namespace_id": "2026001",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    // 6 桁のルーム ID を使う API 全部（参加・接続・写真など）。当てずっぽうでルーム ID を試されないようにする
+    {
+      "name": "ROOM_LOOKUP_LIMITER",
+      "namespace_id": "2026002",
+      "simple": { "limit": 1800, "period": 60 }
+    },
+    // Discord の認可と、Discord の部屋に入る（どちらも、サーバーから Discord の API を呼ぶ）
+    {
+      "name": "DISCORD_AUTH_LIMITER",
+      "namespace_id": "2026003",
+      "simple": { "limit": 600, "period": 60 }
+    }
+  ],
   // 写真の保存先。Cloudflare 上のバケットは作成済み（公開設定なし）。
   // ローカルの開発サーバーでは、バケットは手元で再現される。
   "r2_buckets": [

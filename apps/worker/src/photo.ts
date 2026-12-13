@@ -1,5 +1,6 @@
 import {
   PHOTO_MAX_BYTES,
+  PHOTO_MAX_LONG_SIDE,
   type Phase,
   type PlayerId,
   type PostId,
@@ -13,13 +14,54 @@ import { roomPhotoPrefix } from "./cleanup";
 // 写真のアップロードと配信で使う関数。部屋の Durable Object（room.ts）と Worker（index.ts）から使う。
 // 決まりごとは apps/worker/CLAUDE.md の「写真」にある
 
-/** JPEG のファイルの先頭のバイト（SOI マーカーと、次のマーカーの 0xFF） */
-const JPEG_MAGIC = [0xff, 0xd8, 0xff];
+/** 画像の縦横の大きさ（px） */
+export type ImageSize = { width: number; height: number };
 
-/** ファイルの先頭のバイトが JPEG か */
-export function isJpeg(bytes: Uint8Array): boolean {
-  return JPEG_MAGIC.every((b, i) => bytes[i] === b);
+/** 2 バイトの数（大きい桁が先）を読む。ファイルの終わりを過ぎていたら NaN */
+const readUint16 = (bytes: Uint8Array, i: number) =>
+  (bytes[i] ?? Number.NaN) * 256 + (bytes[i + 1] ?? Number.NaN);
+
+/**
+ * JPEG のファイルに書いてある、縦横の大きさを読む。JPEG でないか、読めなければ null。
+ * JPEG は「0xFF・種類・長さ・中身」の区切り（マーカー）が並んだ形で、大きさは、画像のデータより前の SOF の区切りにある
+ */
+export function jpegSize(bytes: Uint8Array): ImageSize | null {
+  // はじめは必ず SOI（FF D8）
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let i = 2;
+  while (i < bytes.length) {
+    if (bytes[i] !== 0xff) return null;
+    // 種類の前の 0xFF は、いくつ続いてもよい
+    while (bytes[i] === 0xff) i++;
+    const marker = bytes[i++] ?? 0;
+    // 大きさより先に画像のデータ（SOS）か終わり（EOI）が来たら、正しい JPEG ではない
+    if (marker === 0xda || marker === 0xd9) return null;
+    const length = readUint16(bytes, i);
+    // 長さは、長さ自身の 2 バイトを含む
+    if (!(length >= 2)) return null;
+    // SOF は C0〜CF のうち、C4（DHT）・C8（予約）・CC（DAC）のほか。中身は、精度（1 バイト）・縦・横の順
+    const isSof =
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc;
+    if (isSof) {
+      const height = readUint16(bytes, i + 3);
+      const width = readUint16(bytes, i + 5);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    i += length;
+  }
+  return null;
 }
+
+/**
+ * 写真の長い辺が、上限（PHOTO_MAX_LONG_SIDE）までか。
+ * ファイルが小さくても、縦横がとても大きい JPEG は、開いた人のブラウザのメモリを使い切ってしまうので断る
+ */
+export const fitsPhotoSize = (size: ImageSize): boolean =>
+  Math.max(size.width, size.height) <= PHOTO_MAX_LONG_SIDE;
 
 /**
  * リクエストの本文を maxBytes まで読む。超えたら読むのをやめて null を返す。
@@ -70,7 +112,7 @@ export type ResultImages = {
 /**
  * 結果の画像を読む。multipart の本文に、名前を投稿 ID にした JPEG のファイルを写真の数だけ入れ、
  * まとめ画像があれば RESULT_SUMMARY_FIELD の名前で入れる。
- * どれか 1 つでも正しくなければ（ファイルでない・名前が投稿 ID でない・同じ名前が 2 つ・大きすぎる・JPEG でない）、
+ * どれか 1 つでも正しくなければ（ファイルでない・名前が投稿 ID でない・同じ名前が 2 つ・大きすぎる・JPEG でない など）、
  * 全部を断って null を返す。ゲームに出た写真とちょうど同じかは、部屋の Durable Object で確かめる
  */
 export async function readResultImages(
@@ -83,12 +125,14 @@ export async function readResultImages(
     const maxBytes = isSummary ? RESULT_SUMMARY_MAX_BYTES : PHOTO_MAX_BYTES;
     if (typeof value === "string" || value.size > maxBytes) return null;
     const bytes = await value.arrayBuffer();
-    if (!isJpeg(new Uint8Array(bytes))) return null;
+    const size = jpegSize(new Uint8Array(bytes));
+    if (!size) return null;
     if (isSummary) {
       if (summary) return null;
       summary = bytes;
       continue;
     }
+    if (!fitsPhotoSize(size)) return null;
     const postId = PostIdSchema.safeParse(name);
     if (!postId.success || photos.has(postId.data)) return null;
     photos.set(postId.data, bytes);

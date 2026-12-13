@@ -73,6 +73,7 @@ Discord のボイスチャンネルでも、アクティビティ（Discord Acti
   - `01` を持っていた人が抜けて `01` が空いても、新しく入る人には、`02`〜`06` が全部使われているときだけ `01` を渡す。
   - Discord Activity では違う（下の「Discord Activity」）。
 - **部屋を作るときも、参加するときも、名前を入れる。** 名前は待機画面の参加者の一覧に出す。待機画面では、自分の行の右端のボタンから名前を変えられる。名前の長さの上限は仮（`packages/shared` の `PLAYER_NAME_MAX_LENGTH`）。
+  - **（仮決定）見えない文字（幅のない文字や、文字の向きを変える文字など）は、名前・お題・コメントから取り除く。見える文字が 1 つもない名前は、入れていないのと同じに扱う**（`packages/shared` の `cleanLine`・`cleanText`）。一覧で名前が見えない人や、文字の並びが崩れて見える文を作れないようにするため。絵文字はそのまま使える。
 - **モードは 3 つ（名前は仮）。** モードの一覧・説明・コメント画面の問いかけの文は `apps/web/src/modes.ts` にある。撮影のお題の候補は、サーバーも使うので `packages/shared` の `MODE_PROMPTS` にある。
   - カジュアル: 友達どうしで、写真に新しい視点や面白いところを見つける
   - アイスブレイク: グループワークなどで、初対面の人どうしがお互いを知る
@@ -289,7 +290,7 @@ Discord のボイスチャンネル（VC）で、アクティビティとして�
 
 ### 部屋の設計・写真の保存・後片付け
 
-`apps/worker/CLAUDE.md` にある（部屋の設計、ルーム ID、参加者の見分け方と再接続、写真、後片付け、Durable Objects の注意点）。画面側の分（トークンの保存場所、写真を送る前の処理と表示のしかた）は `apps/web/CLAUDE.md` にある。
+`apps/worker/CLAUDE.md` にある（部屋の設計、ルーム ID、送りすぎの制限、参加者の見分け方と再接続、写真、後片付け、Durable Objects の注意点）。画面側の分（トークンの保存場所、写真を送る前の処理と表示のしかた）は `apps/web/CLAUDE.md` にある。
 
 ### コマンド
 
@@ -345,6 +346,8 @@ biome.json           リント・フォーマット（Biome）の設定
 - Worker は `/api/*` だけを処理する。それ以外のパスは `apps/web/dist` の静的ファイルを返し、見つからなければ `index.html` を返す（SPA）。
 - 各ファイルの役割は、ファイルの中のコメントとコードを見る。API のルートは `apps/worker/src/index.ts`、WebSocket のメッセージは `packages/shared` の `ClientMessageSchema` / `ServerMessageSchema` を見る。
 - `apps/web/public/` のファイルは、ビルドでそのまま `dist` に写され、同じパスで配信される。
+  - `_headers`: 画面のファイルに付けるヘッダー（CSP など。これだけは配信されず、Cloudflare が読む。`apps/web/CLAUDE.md` の「セキュリティのヘッダー」）
+  - `theme-color.js`: ブラウザのアドレスバーなどの色を、画面の背景の色に戻すスクリプト（`apps/web/CLAUDE.md` の「OGP」）
   - `third-party-licenses.txt`: ブラウザに配信しているライブラリとフォントのライセンスの全文（`/third-party-licenses.txt` で見られる）。下の「作業のルール」のとおり、ライブラリを足したら更新する
   - `favicon.ico`・`apple-touch-icon.png`: ファビコンと、iPhone のホーム画面に追加したときのアイコン（作り方は `apps/web/CLAUDE.md` の「ファビコン・アプリのアイコン」）
   - `ogp.png`: リンクを貼ったときに出る画像（`apps/web/CLAUDE.md` の「OGP」）

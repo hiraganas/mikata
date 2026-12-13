@@ -50,12 +50,39 @@ export const hasEnoughPlayers = (playerCount: number): boolean =>
  */
 export const AVATAR_COUNT = ROOM_CAPACITY;
 
+// ---- 入力された文の下ごしらえ ----
+
+/**
+ * 画面に見えない文字。見た目がほかの人と同じ名前を作ったり、名前のあとに続く文の向きを変えたりできるので、入力から除く。
+ * 制御文字、文字の向きを変える文字や幅のない文字（Default_Ignorable_Code_Point）、行と段落の区切り、点字の空白（U+2800）。
+ * 次のものは、見た目を決めるのに要るので残す: 改行、絵文字をつなぐ文字と旗の絵文字に使う文字（Emoji_Component）、
+ * 絵文字や漢字の字形を選ぶ文字（Variation_Selector）
+ */
+const INVISIBLE_CHARACTERS =
+  /(?!\n|\p{Emoji_Component}|\p{Variation_Selector})[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/gu;
+
+/** 目に見える文字（空白と、上で残した文字だけでは、何も見えない） */
+const VISIBLE_CHARACTER =
+  /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/u;
+
+/** 人が書いた文から、見えない文字を除く。見える文字が 1 つもなければ空にする */
+export function cleanText(text: string): string {
+  const cleaned = text.replace(/\t/g, " ").replace(INVISIBLE_CHARACTERS, "");
+  return VISIBLE_CHARACTER.test(cleaned) ? cleaned : "";
+}
+
+/** 1 行で出す文（名前・お題）。cleanText に加えて、改行を空白にする */
+export function cleanLine(text: string): string {
+  return cleanText(text).replace(/\n+/g, " ");
+}
+
 /** 仮: 名前の長さの上限 */
 export const PLAYER_NAME_MAX_LENGTH = 10;
 
-/** 参加者の名前。前後の空白は除き、空にはできない */
+/** 参加者の名前。見えない文字と前後の空白は除き、空にはできない */
 export const PlayerNameSchema = z
   .string()
+  .overwrite(cleanLine)
   .trim()
   .min(1)
   .max(PLAYER_NAME_MAX_LENGTH);
@@ -65,9 +92,10 @@ export type PlayerName = z.infer<typeof PlayerNameSchema>;
 /** コメントの長さの上限（CLAUDE.md の「フェーズの中身」） */
 export const COMMENT_MAX_LENGTH = 30;
 
-/** コメントの本文。前後の空白は除き、空にはできない */
+/** コメントの本文。見えない文字と前後の空白は除き、空にはできない */
 export const CommentTextSchema = z
   .string()
+  .overwrite(cleanText)
   .trim()
   .min(1)
   .max(COMMENT_MAX_LENGTH);
@@ -77,8 +105,13 @@ export type CommentText = z.infer<typeof CommentTextSchema>;
 /** 撮った理由の長さの上限（CLAUDE.md の「フェーズの中身」） */
 export const REASON_MAX_LENGTH = 30;
 
-/** 撮った理由の本文。前後の空白は除き、空にはできない */
-export const ReasonTextSchema = z.string().trim().min(1).max(REASON_MAX_LENGTH);
+/** 撮った理由の本文。見えない文字と前後の空白は除き、空にはできない */
+export const ReasonTextSchema = z
+  .string()
+  .overwrite(cleanText)
+  .trim()
+  .min(1)
+  .max(REASON_MAX_LENGTH);
 
 export type ReasonText = z.infer<typeof ReasonTextSchema>;
 
@@ -115,8 +148,12 @@ export const DEFAULT_PROMPT_STYLE: Record<Mode, PromptStyle> = {
 /** ホストが書くお題の長さの上限 */
 export const PROMPT_MAX_LENGTH = 30;
 
-/** ホストが書くお題。前後の空白は除く。書きかけで空のこともあるので、空も受け付ける（空では始められない） */
-export const CustomPromptSchema = z.string().trim().max(PROMPT_MAX_LENGTH);
+/** ホストが書くお題。見えない文字と前後の空白は除く。書きかけで空のこともあるので、空も受け付ける（空では始められない） */
+export const CustomPromptSchema = z
+  .string()
+  .overwrite(cleanLine)
+  .trim()
+  .max(PROMPT_MAX_LENGTH);
 
 /** モードごとの撮影のお題の候補（#57 で決めた文）。「ランダム」のとき、サーバーがここから 1 つ選ぶ */
 export const MODE_PROMPTS: Record<Mode, readonly string[]> = {
@@ -266,7 +303,12 @@ export type DiscordTokenResponse = z.infer<typeof DiscordTokenResponseSchema>;
  * Discord のアクセストークンは Authorization ヘッダーで送る。レスポンスは JoinResponse
  */
 export const DiscordJoinRequestSchema = z.object({
-  instanceId: z.string().min(1).max(256),
+  // Discord の API の URL に入れるので、ID に使う文字だけにする（"." や "/" で、別の API を指させない）。
+  // 例: i-1276580072400224306-gc-912952092627435520-912954213460484116
+  instanceId: z
+    .string()
+    .max(256)
+    .regex(/^[\w-]+$/),
 });
 
 /**
@@ -351,6 +393,12 @@ export type PostId = z.infer<typeof PostIdSchema>;
 
 /** 写真の大きさの上限（バイト）。サーバーは、これを超える写真を受け付けない（apps/worker/CLAUDE.md の「写真」） */
 export const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+
+/**
+ * 仮: 写真の長い辺の上限（px）。画面はこの大きさまで縮めてから送り、サーバーはこれを超える写真を受け付けない。
+ * ファイルは小さくても、縦横がとても大きい JPEG は、開いた人のブラウザのメモリを使い切ってしまうため
+ */
+export const PHOTO_MAX_LONG_SIDE = 1600;
 
 /**
  * POST /api/rooms/:roomId/result-images（Discord の VC のチャットに送る画像）の multipart で、
@@ -480,17 +528,34 @@ export const REACTION_MAX_FLOATING = 30;
 const REACTION_WINDOW_MS = 1000;
 
 /**
- * リアクションを受け付けるか決める。サーバーと画面の両方で使い、同じ回数で止める。
- * history は、その人が送ったリアクションの時刻。受け付けるなら、古い時刻を捨てて now を足した履歴を返す。
- * 1 秒の上限（REACTION_LIMIT_PER_SECOND）を超えていたら null
+ * 続けて送りすぎていないか決める。history は、その人がこれまでに送った時刻。
+ * 受け付けるなら、古い時刻を捨てて now を足した履歴を返す。windowMs のあいだに limit 回を超えていたら null
+ */
+export function acceptWithin(
+  history: readonly number[],
+  now: number,
+  limit: number,
+  windowMs: number,
+): number[] | null {
+  const recent = history.filter((t) => now - t < windowMs);
+  if (recent.length >= limit) return null;
+  return [...recent, now];
+}
+
+/**
+ * リアクションを受け付けるか決める（1 秒に REACTION_LIMIT_PER_SECOND 回まで）。
+ * サーバーと画面の両方で使い、同じ回数で止める。history と返す値は acceptWithin と同じ
  */
 export function acceptReaction(
   history: readonly number[],
   now: number,
 ): number[] | null {
-  const recent = history.filter((t) => now - t < REACTION_WINDOW_MS);
-  if (recent.length >= REACTION_LIMIT_PER_SECOND) return null;
-  return [...recent, now];
+  return acceptWithin(
+    history,
+    now,
+    REACTION_LIMIT_PER_SECOND,
+    REACTION_WINDOW_MS,
+  );
 }
 
 // ---- 部屋の状態 ----

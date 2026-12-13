@@ -1,0 +1,7 @@
+# 画面のファイル（/api 以外）を返すときに付けるヘッダー（Cloudflare の Workers Static Assets が読む。ブラウザには配信されない）。
+# 決まりごとは apps/web/CLAUDE.md の「セキュリティのヘッダー」にある。/api のヘッダーは apps/worker/src/index.ts で付ける。
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' wss://mikata.hiraganas.workers.dev wss://*.discordsays.com; object-src 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

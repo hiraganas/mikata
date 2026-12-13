@@ -1,9 +1,6 @@
+import { PHOTO_MAX_LONG_SIDE } from "@repo/shared";
 import type { PercentCrop } from "react-image-crop";
-import {
-  PHOTO_MAX_LONG_SIDE,
-  PHOTO_MIME_TYPE,
-  PHOTO_QUALITY,
-} from "./photoConfig";
+import { PHOTO_MIME_TYPE, PHOTO_QUALITY } from "./photoConfig";
 
 /** 処理したあとの写真。blob をサーバーに送り、url をプレビューに使う */
 export type ProcessedPhoto = {

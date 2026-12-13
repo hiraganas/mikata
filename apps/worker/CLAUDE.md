@@ -14,7 +14,23 @@
 
 - **使用中のルーム ID は台帳で持つ。** アプリ全体で 1 つの Durable Object（`RoomRegistry`、名前は `global`）が、ルーム ID と部屋の Durable Object の ID（`newUniqueId` で毎回新しく作る）の対応を持つ。ルーム ID をそのまま `idFromName` に使うと、使い回したときに前の部屋のデータに当たるため。ルーム ID は乱数で選び、使用中なら引き直す。
 - **ルーム ID は、部屋の後片付け（下の「後片付け」）のときに台帳から消し、使い回せるようにする。** 後片付けが動かなかったときの保険として、作ってから一定時間たったルーム ID も期限切れにする（`src/roomConfig.ts` の `ROOM_ID_RESERVATION_MS`）。
-- **総当たり対策は MVP ではしない。** ルーム ID は 90 万通りあり、同時に使われる部屋はわずかなので、当てずっぽうで入られる心配は小さい。入れるのは `lobby` の部屋だけで、知らない人が入ってもホストが参加者の一覧で気づける。必要になったら、Workers の Rate Limiting で入力の回数を制限する。
+- **総当たり対策は、Workers の Rate Limiting で、ルーム ID を試せる回数を制限する**（下の「送りすぎの制限」）。ルーム ID は 90 万通りしかなく、制限がないと、プログラムを使って短い時間で全部試せてしまうため。当てずっぽうで入れたとしても、入れるのは `lobby` の部屋だけで、ホストが参加者の一覧で気づいてキックできる。
+
+## 送りすぎの制限
+
+アカウントなしでだれでも使えるので、プログラムで大量に送られても、ほかの人が困らないようにする。**値はどれも仮**で、ふつうに遊んでいれば当たらない大きさにしている。遊んでいて当たる人がいたら、上げる。
+
+- **部屋に入る前は、Worker で、IP アドレスごとに数える**（Workers の Rate Limiting。上限は `wrangler.jsonc` の `ratelimits`、数えるときのキーは `src/rateLimit.ts` の `clientKey`）。超えたら 429 を返し、画面には「アクセスが集中しています。少し待ってから、もう一度試してください」と出す。
+  - 部屋を作る（`ROOM_CREATE_LIMITER`）: 1 分に 60 回。ルーム ID を使い切られないようにするため。
+  - 6 桁のルーム ID を使う API の全部（`ROOM_LOOKUP_LIMITER`）: 1 分に 1800 回。部屋を探す前に数えるので、どの API を使っても、ルーム ID を試せる速さは変わらない。1 つの IP アドレスから 90 万通りを全部試すには、8 時間以上かかる。学校や会場の Wi-Fi では大勢が同じ IP アドレスになり、写真の読み込みも数えるので、これより厳しくするときは、大勢で遊べなくならないか確かめる。
+  - Discord の API を呼ぶもの（`DISCORD_AUTH_LIMITER`。`/api/discord/token` と `/api/discord/rooms`）: 1 分に 600 回。送りすぎると、Discord のほうで、このアプリ全体が止められるため。Discord の中から開いた人は、Discord のプロキシを通るので、全員が同じ IP アドレスに見えるものとして、大きめにしている。
+  - 回数は Cloudflare の拠点ごとの、おおよその数。ぴったりでは止まらない。
+- **部屋に入ったあとは、部屋の Durable Object で、参加者ごとに数える**（上限は `src/roomConfig.ts`）。数えた時刻はメモリに置く（上の「状態はメモリに置かない」の例外）。
+  - WebSocket のメッセージ: 超えたら接続を閉じる。`CloseCode` ではなく 1008 で閉じるので、画面は部屋から出ずにつなぎ直す。
+  - 写真と、VC のチャットに送る画像: 超えたら 429 を返す。
+  - リアクション: 超えた分を捨てる（決まりごとはルートの `CLAUDE.md` の「リアクション」）。
+- **大きさは、全部読む前に止める。** JSON の本文・写真・WebSocket のメッセージに、それぞれ上限がある。写真と、VC のチャットに送る画像は、本文を読む前に、送ってよい人か（トークン・フェーズ・回数）も確かめる（`room.ts` の `checkUpload`・`checkResultPost`）。本文を読んでいるあいだに変わることがあるので、保存・送信するときに、もう一度確かめる。
+- **WebSocket は、`hello` が届くまで、ほかのメッセージを受け付けない**（届いたら閉じる）。つなぐだけならルーム ID を知っていればだれでもできるので、`hello` を送らないままの接続は、1 部屋に `PENDING_CONNECTIONS_MAX` 本までにし、超えたら古いものから閉じる。
 
 ## 参加者の見分け方と再接続（決定）
 
@@ -47,7 +63,7 @@
 画面側（送る前の処理・表示のしかた）は `apps/web/CLAUDE.md` にある。
 
 - **アップロードは Worker の API（HTTP）を通し、Worker が R2 に保存する。** 署名付き URL は R2 の S3 互換 API のキーが要り、設定と秘密情報が増えるので使わない。WebSocket では送らない（メッセージの大きさに上限があるため）。
-- Worker は、送ってきたのがその部屋の参加者か（トークン）、JPEG か（ファイルの先頭のバイト）、3MB 以下かを確かめる。
+- Worker は、送ってきたのがその部屋の参加者か（トークン）、3MB 以下か、JPEG か、長い辺が `PHOTO_MAX_LONG_SIDE`（`packages/shared`。画面が縮める大きさと同じ）以下かを確かめる。JPEG かと縦横の大きさは、ファイルの中身の区切りをたどって読む（`src/photo.ts` の `jpegSize`）。縦横も見るのは、ファイルは小さくても縦横がとても大きい画像を送られると、開いた人のブラウザのメモリを使い切ってしまうため。
 - R2 のキーは `rooms/<部屋の Durable Object の ID>/<乱数>.jpg` のようにし、誰が撮ったかが分かる情報（参加者 ID など）を入れない。
 - **写真を見られるのは、同じ部屋の参加者だけ。** R2 のバケットは公開しない。写真は Worker の API から、参加者のトークンを確かめてから返す。ほかの人の写真を返すのは `commenting` から。
 
@@ -67,15 +83,16 @@
 
 - **秘密情報（`DISCORD_CLIENT_ID`・`DISCORD_CLIENT_SECRET`・`DISCORD_BOT_TOKEN`）は `wrangler secret` と `.dev.vars` に置き、`wrangler.jsonc` には書かない。** どれかがなければ `/api/discord/*` は 503 を返し、Web 版はそのまま動く。`wrangler types` の型に出ないことがあるので、`discordConfig()` で確かめて読む。
 - **入り方:** 画面が Discord の SDK で認可を取り、コードをサーバーに送る（`POST /api/discord/token`）。サーバーはアクセストークンに換えて画面に返す（保存しない）。画面はそのトークンを付けて `POST /api/discord/rooms` を呼ぶ。サーバーは、トークンでユーザーを確かめ、Bot のトークンでアクティビティのインスタンスを読み、そのユーザーがインスタンスにいることを確かめてから、部屋に入れる。ユーザーが言ってきたインスタンス ID だけでは信じない。
+- **ユーザーは `GET /oauth2/@me` で確かめ、このアプリに出したトークンか（`application.id`）も見る**（`authorizedUserOf`）。`GET /users/@me` は使わない。ほかのアプリが受け取ったトークンでも同じ人の情報が返るので、そのアプリの運営者が、その人になりすまして部屋に入れてしまうため。
 - **部屋の ID:** Discord の部屋は、`d` と 32 桁の 16 進数（`DiscordRoomIdSchema`）。台帳（`RoomRegistry`）の `discord_instances` が、インスタンス ID と部屋の ID の対応を持つ。推測できない ID なので、Web 版から入ったり、部屋があるかを確かめたりはできない（`POST /api/rooms/:roomId/players` は 6 桁の ID だけを受け付ける）。後片付けで部屋の ID を解放したら、対応も消す（次に開いたら新しい部屋になる）。
 - **参加者は Discord のユーザー ID で見分ける。** 同じ人が開き直したら、同じ参加者に戻し、トークンを返し直す（画面はトークンをブラウザに保存しない）。
 - **観戦する人は、`watchers` の表に、参加者とは別に置く。** トークンでつなぎ、部屋の状態は `watching: true` で送る。写真は `reveal` と `result` だけ返し、`commenting` でも返さない。参加者にするときは、同じ ID とトークンのまま `players` に移す（つなぎ直さなくてよい）。つながっていない観戦者は、そのときに消す。
 - **Bot がサーバーに入っているかは、Bot のトークンでサーバーを読んで確かめる**（`fetchBotInGuild`。403・404 なら入っていない）。人が入ったときと、画面から `checkDiscordBot` が届いたとき（「アプリをサーバーに追加」を押したあとなど）に、待機中だけ確かめる。Discord の API に送りすぎないよう、部屋ごとに一定の間隔をあける（`src/roomConfig.ts` の `DISCORD_BOT_CHECK_INTERVAL_MS`。最後に確かめた時刻はメモリに置く）。
-- **VC のチャットへの送信は、ホストの画面から届いた画像で行う。** ふりかえりに進むと、ホストの画面が写真ごとに虫眼鏡を重ねた画像を作り、`POST /api/rooms/:roomId/result-images`（multipart。名前を投稿 ID にした JPEG を写真の数だけと、名前を `summary`（`RESULT_SUMMARY_FIELD`）にしたまとめ画像）で送ってくる。Worker は JPEG か・大きさを確かめ、部屋の Durable Object の `claimResultPost` で、ホストか・`result` か・オンか・まだ送っていないか（`room.result_posted`。フェーズが変わると戻す）・ゲームに出た写真とちょうど同じかを確かめてから送る。Embed に入れる文（名前・コメントなど）は Durable Object が SQLite から読んで返し、画面から届いた文は使わない。画像は R2 に保存しない。写真ごとの Embed のメッセージを送り終わってから、まとめ画像を次のメッセージで送る（`buildSummaryMessage`。届く順番を守るため、1 つのリクエストの中で順に送る。Embed を送れなかったら、まとめ画像も送らない）。まとめ画像がなければ、Embed だけを送る。
+- **VC のチャットへの送信は、ホストの画面から届いた画像で行う。** ふりかえりに進むと、ホストの画面が写真ごとに虫眼鏡を重ねた画像を作り、`POST /api/rooms/:roomId/result-images`（multipart。名前を投稿 ID にした JPEG を写真の数だけと、名前を `summary`（`RESULT_SUMMARY_FIELD`）にしたまとめ画像）で送ってくる。Worker は、本文を読む前に送ってよい人か（`checkResultPost`）を、読んだあとに JPEG か・大きさを確かめ、部屋の Durable Object の `claimResultPost` で、ホストか・`result` か・オンか・まだ送っていないか（`room.result_posted`。フェーズが変わると戻す）・ゲームに出た写真とちょうど同じかを確かめてから送る。Embed に入れる文（名前・コメントなど）は Durable Object が SQLite から読んで返し、画面から届いた文は使わない。画像は R2 に保存しない。写真ごとの Embed のメッセージを送り終わってから、まとめ画像を次のメッセージで送る（`buildSummaryMessage`。届く順番を守るため、1 つのリクエストの中で順に送る。Embed を送れなかったら、まとめ画像も送らない）。まとめ画像がなければ、Embed だけを送る。
 - **VC のチャットへの送信は、ゲームを止めない。** 失敗したらログに出すだけで、もう一度は送らない。メンションは送らない（`allowed_mentions: { parse: [] }`）。名前やコメントの Markdown は打ち消してから入れる。
 
 ## Durable Objects の注意点
 
 - WebSocket は `ws.accept()` ではなく `ctx.acceptWebSocket()` で受け付ける。`ws.accept()` だと Hibernation が効かない。
-- `serializeAttachment` に入れられるのは 2KB まで。参加者 ID くらいの小さいデータだけにし、それ以外は SQLite に置く。
+- `serializeAttachment` に入れられるのは 2KB まで。参加者 ID（`hello` が届くまでは、つないだ時刻）くらいの小さいデータだけにし、それ以外は SQLite に置く。
 - Alarm は 1 つの Durable Object に 1 つだけで、`setAlarm` すると前の予定が上書きされる。フェーズの終了時刻は SQLite にも保存しておき、Alarm が動いたときはそれを見て処理する。
