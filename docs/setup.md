@@ -94,6 +94,7 @@ pnpm dev
 
 - 起動した直後は、Worker の準備ができる前に `/api` を開くと `http proxy error` が出ることがある。数秒待ってからもう一度開く。
 - 片方だけ起動したいときは `pnpm dev:web`（画面だけ。`/api` は使えない）か `pnpm dev:worker`（ビルドした画面と API を `http://127.0.0.1:8787` で返す）を使う。
+- 画面のファイルに付けるセキュリティのヘッダー（CSP など。`apps/web/public/_headers`）は、`5173` では付かない。付けた状態で確かめるときは `http://127.0.0.1:8787` を開く。
 - PWA（Service Worker・ホーム画面に追加）は、`5173` では動かない。確かめるときは `http://127.0.0.1:8787` を開く。画面を変えたら、`pnpm --filter @repo/web build` でビルドし直す。Service Worker が古い画面を返し続けるときは、ブラウザの開発者ツールの Application → Service workers で Unregister し、Storage の「Clear site data」で消す。
 
 - コマンドが変わっていたら、`CLAUDE.md` の「コマンド」と、ルートの `package.json` の `scripts` を見る。それでも分からなければ、止めて質問する。
@@ -117,6 +118,8 @@ API トークンの作成と登録は、人にやってもらう（Claude Code �
 確認: `main` に PR がマージされたあと、GitHub の「Actions」で `deploy` が成功している。
 
 `deploy` は、Worker のデプロイのあとに R2 のライフサイクルのルール（`apps/worker/r2-lifecycle.json`）も設定する。そのため、API トークンには R2 を編集する権限（Workers R2 Storage: Edit）も要る。テンプレート「Edit Cloudflare Workers」には入っている。「R2 のライフサイクルのルールを設定する」の手順だけが権限のエラーで失敗したら、トークンの権限を確かめる。
+
+送りすぎを止める回数の制限（`apps/worker/wrangler.jsonc` の `ratelimits`）は、Cloudflare の Workers の Rate Limiting を使う。ダッシュボードで作っておくものはない。`namespace_id` が、同じ Cloudflare アカウントのほかの Worker と重なっていないことだけ確かめる。
 
 ## Discord Activity（一度だけ。Discord のアプリの持ち主がやる）
 

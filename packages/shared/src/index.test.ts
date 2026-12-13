@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   AnyRoomIdSchema,
   acceptReaction,
+  acceptWithin,
   ClientMessageSchema,
   COMMENT_MAX_LENGTH,
   CommentTextSchema,
   CustomPromptSchema,
+  cleanLine,
+  cleanText,
   DEFAULT_MAGNIFIER_SIZE,
   DEFAULT_PROMPT_STYLE,
   DISCORD_BOT_PERMISSIONS,
+  DiscordJoinRequestSchema,
   DiscordRoomIdSchema,
   discordBotInstallUrl,
   hasEnoughPlayers,
@@ -69,6 +73,70 @@ describe("DiscordRoomIdSchema", () => {
   });
 });
 
+describe("DiscordJoinRequestSchema", () => {
+  const accepts = (instanceId: string) =>
+    DiscordJoinRequestSchema.safeParse({ instanceId }).success;
+
+  it("Discord のインスタンスの ID を受け付ける", () => {
+    expect(
+      accepts("i-1276580072400224306-gc-912952092627435520-912954213460484116"),
+    ).toBe(true);
+    expect(accepts("i-1276580072400224306-pc-912954213460484116")).toBe(true);
+  });
+
+  it.each([
+    ["空", ""],
+    ["1 つ上を指すもの", ".."],
+    ["いまの場所を指すもの", "."],
+    ["/ を含むもの", "i-1/../../../users/@me"],
+    ["% を含むもの", "i-1%2f..%2f"],
+    ["改行で終わるもの", "i-1\n"],
+    ["長すぎるもの", "1".repeat(257)],
+  ])("%s は受け付けない（Discord の API の URL に入れるため）", (_, id) => {
+    expect(accepts(id)).toBe(false);
+  });
+});
+
+describe("cleanText", () => {
+  it.each([
+    ["制御文字", "あ\u0000い\u0007う\u007f\u0085", "あいう"],
+    ["文字の向きを変える文字", "\u202eabc\u202c\u2066d\u2069\u200f", "abcd"],
+    ["幅のない文字", "は\u200bる\u200cと\u2060\ufeff", "はると"],
+    ["空白に見えるハングルの文字と点字", "は\u3164る\uffa0と\u2800", "はると"],
+    ["行と段落の区切り", "あ\u2028い\u2029う", "あいう"],
+    ["復帰（改行の前のもの）", "あ\r\nい", "あ\nい"],
+  ])("%s を除く", (_, text, expected) => {
+    expect(cleanText(text)).toBe(expected);
+  });
+
+  it.each([
+    ["つなげた絵文字", "👨\u200d👩\u200d👧"],
+    ["絵文字の形を選ぶ文字", "❤\ufe0f"],
+    ["漢字の形を選ぶ文字", "辻\u{e0100}"],
+    ["旗の絵文字", "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}"],
+    ["改行", "1 行目\n2 行目"],
+    ["全角の空白", "山田　花子"],
+  ])("%s は残す", (_, text) => {
+    expect(cleanText(text)).toBe(text);
+  });
+
+  it("タブは空白にする", () => {
+    expect(cleanText("あ\tい")).toBe("あ い");
+  });
+
+  it("見える文字が 1 つもなければ空にする", () => {
+    expect(cleanText("\u200b\u200b")).toBe("");
+    expect(cleanText("\u200d\ufe0f")).toBe("");
+    expect(cleanText(" 　\n")).toBe("");
+  });
+});
+
+describe("cleanLine", () => {
+  it("改行を空白にして、1 行にする", () => {
+    expect(cleanLine("あ\n\nい\r\nう")).toBe("あ い う");
+  });
+});
+
 // 名前・コメント・撮った理由は、どれも「前後の空白を除いて 1 文字以上、上限まで」の同じ形
 describe.each([
   ["PlayerNameSchema", PlayerNameSchema, PLAYER_NAME_MAX_LENGTH],
@@ -95,6 +163,21 @@ describe.each([
 
   it("前後の空白は長さに数えない", () => {
     expect(schema.safeParse(` ${"あ".repeat(max)} `).success).toBe(true);
+  });
+
+  it("見えない文字は除き、それだけなら受け付けない", () => {
+    expect(schema.parse("\u202eはる\u200bと")).toBe("はると");
+    expect(schema.safeParse("\u200b\u3164").success).toBe(false);
+    expect(schema.safeParse("\u200d").success).toBe(false);
+  });
+});
+
+describe("改行の扱い", () => {
+  it("名前とお題は 1 行にし、コメントと撮った理由は改行を残す", () => {
+    expect(PlayerNameSchema.parse("あ\nい")).toBe("あ い");
+    expect(CustomPromptSchema.parse("あ\nい")).toBe("あ い");
+    expect(CommentTextSchema.parse("あ\nい")).toBe("あ\nい");
+    expect(ReasonTextSchema.parse("あ\nい")).toBe("あ\nい");
   });
 });
 
@@ -255,6 +338,21 @@ describe("お題の演出", () => {
 });
 
 const NOW = 1_000_000;
+
+describe("acceptWithin", () => {
+  it("決めた時間のあいだに、上限の回数まで受け付ける", () => {
+    expect(acceptWithin([], NOW, 2, 60_000)).toEqual([NOW]);
+    expect(acceptWithin([NOW - 1], NOW, 2, 60_000)).toEqual([NOW - 1, NOW]);
+    expect(acceptWithin([NOW - 2, NOW - 1], NOW, 2, 60_000)).toBe(null);
+  });
+
+  it("時間がたった分は数えない", () => {
+    expect(acceptWithin([NOW - 60_000, NOW - 1], NOW, 2, 60_000)).toEqual([
+      NOW - 1,
+      NOW,
+    ]);
+  });
+});
 
 describe("acceptReaction", () => {
   it("1 秒に上限の数までは受け付け、超えた分は null", () => {

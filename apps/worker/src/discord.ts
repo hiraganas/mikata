@@ -1,4 +1,4 @@
-import { PLAYER_NAME_MAX_LENGTH } from "@repo/shared";
+import { cleanLine, PLAYER_NAME_MAX_LENGTH } from "@repo/shared";
 import { z } from "zod";
 
 // Discord Activity で使う、Discord の API の呼び出しと、入力と出力だけで確かめられる関数。
@@ -63,6 +63,12 @@ const UserSchema = z.object({
 
 export type DiscordUser = z.infer<typeof UserSchema>;
 
+/** GET /oauth2/@me の答え。user は、スコープ identify があるときだけ入る */
+const AuthorizationSchema = z.object({
+  application: z.object({ id: SnowflakeSchema }),
+  user: UserSchema,
+});
+
 const GuildMemberSchema = z.object({
   nick: z.string().nullish(),
   avatar: z.string().nullish(),
@@ -111,11 +117,26 @@ export async function exchangeCode(
   return (await readJson(res, TokenResponseSchema)).access_token;
 }
 
-/** アクセストークンの持ち主（本人） */
+/**
+ * Discord が返した認可の情報（GET /oauth2/@me）から、本人を読む。このアプリ（clientId）に出した認可でなければ null。
+ * ほかのアプリも、自分が受け取ったアクセストークンで同じ人の情報を読めるので、トークンが有効なだけでは本人だと決めない
+ * （ほかのアプリの運営者が、そこで受け取ったトークンをここに送って、その人になりすませないように）
+ */
+export function authorizedUserOf(
+  authorization: unknown,
+  clientId: string,
+): DiscordUser | null {
+  const result = AuthorizationSchema.safeParse(authorization);
+  if (!result.success || result.data.application.id !== clientId) return null;
+  return result.data.user;
+}
+
+/** アクセストークンの持ち主（本人）。このアプリに出したトークンでなければ、401 の DiscordApiError を投げる */
 export async function fetchCurrentUser(
+  config: DiscordConfig,
   accessToken: string,
 ): Promise<DiscordUser> {
-  const res = await fetch(`${DISCORD_API}/users/@me`, {
+  const res = await fetch(`${DISCORD_API}/oauth2/@me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
@@ -124,7 +145,14 @@ export async function fetchCurrentUser(
       res.status,
     );
   }
-  return readJson(res, UserSchema);
+  const user = authorizedUserOf(
+    await res.json().catch(() => null),
+    config.clientId,
+  );
+  if (!user) {
+    throw new DiscordApiError("このアプリに出した認可ではありません", 401);
+  }
+  return user;
 }
 
 /** 本人の、そのサーバーでのニックネームとアイコン（スコープ guilds.members.read）。取れなければ null */
@@ -239,6 +267,7 @@ export async function postChannelMessage(
 
 /**
  * 参加者の名前にする文字列。サーバーニックネーム → 表示名 → ユーザー名の順に、あるものを使う。
+ * 見えない文字は除き（cleanLine。画面から届く名前と同じ）、見える文字がないものは使わない。
  * 名前の上限（PLAYER_NAME_MAX_LENGTH）を超える分は切る。絵文字などを途中で切らないよう、文字ごとに数える
  */
 export function playerNameOf(
@@ -247,7 +276,7 @@ export function playerNameOf(
 ): string {
   const full =
     [member?.nick, user.global_name, user.username]
-      .map((n) => n?.trim() ?? "")
+      .map((n) => cleanLine(n ?? "").trim())
       .find((n) => n !== "") ?? "";
   let name = "";
   for (const char of full) {
@@ -317,7 +346,7 @@ const photoFilename = (index: number) => `photo-${index + 1}.jpg`;
 
 /**
  * Discord の書式（太字・引用・リンクなど）として読まれる文字の前に \ を付け、書いたとおりに出す。
- * Embed のフィールドの値は書式が効くので、参加者が書いた文はこれを通す
+ * Embed のフィールドの名前と値は書式が効くので、参加者が書いた文（名前も）はこれを通す
  */
 export function escapeMarkdown(text: string): string {
   return text.replace(/[\\*_~`|>#[\]()<:@-]/g, "\\$&");
@@ -361,7 +390,7 @@ export function buildResultMessage(
       ...(photo.comments.length === 0
         ? [{ name: "みんなのコメント", value: "コメントはありませんでした" }]
         : photo.comments.map((c) => ({
-            name: c.pointed ? `${c.authorName}（写真の一部分）` : c.authorName,
+            name: `${escapeMarkdown(c.authorName)}${c.pointed ? "（写真の一部分）" : ""}`,
             value: escapeMarkdown(c.text),
           }))),
     ],

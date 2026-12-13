@@ -8,6 +8,7 @@ import {
   JoinRequestSchema,
   type JoinResponse,
   PHOTO_MAX_BYTES,
+  PHOTO_MAX_LONG_SIDE,
   PhaseSchema,
   PostIdSchema,
   ROOM_CAPACITY,
@@ -33,12 +34,15 @@ import {
   postChannelMessage,
 } from "./discord";
 import {
-  isJpeg,
+  fitsPhotoSize,
+  jpegSize,
   RESULT_IMAGES_MAX_BYTES,
   readBodyUpTo,
   readResultImages,
 } from "./photo";
-import type { JoinFailure } from "./room";
+import { clientKey } from "./rateLimit";
+import type { JoinFailure, UploadCheck } from "./room";
+import { JSON_BODY_MAX_BYTES } from "./roomConfig";
 
 export { Room } from "./room";
 export { RoomRegistry } from "./roomRegistry";
@@ -61,12 +65,26 @@ const ROOM_NOT_FOUND = "この部屋は見つかりません";
 const INVALID_NAME = "名前を入れてください";
 const NOT_A_PLAYER = "この部屋の参加者ではありません";
 const PHOTO_TOO_LARGE = `写真が大きすぎます（${PHOTO_MAX_BYTES / 1024 / 1024}MB まで）`;
+const PHOTO_TOO_LONG = `写真が大きすぎます（長い辺が ${PHOTO_MAX_LONG_SIDE}px まで）`;
 const PHOTO_NOT_FOUND = "この写真は見つかりません";
+const UPLOAD_CLOSED = "いまは写真を出せません";
+const TOO_MANY_REQUESTS =
+  "アクセスが集中しています。少し待ってから、もう一度試してください";
 
 const JOIN_FAILURE_MESSAGES: Record<JoinFailure, string> = {
   full: `この部屋はいっぱいです（${ROOM_CAPACITY} 人まで）`,
   started: "この部屋はもう始まっています",
 };
+
+/** 送りすぎのときのレスポンス。回数は 1 分ごとに数えるので、1 分待てば受け付ける */
+const tooManyRequests = (c: AppContext) =>
+  c.json(error(TOO_MANY_REQUESTS), 429, { "Retry-After": "60" });
+
+/** 同じ IP アドレスからのリクエストが、limiter の上限（wrangler.jsonc の ratelimits）を超えていないか */
+async function withinLimit(c: AppContext, limiter: RateLimit) {
+  const key = clientKey(c.req.header("CF-Connecting-IP"));
+  return (await limiter.limit({ key })).success;
+}
 
 /**
  * URL の部屋の ID を確かめ、部屋の Durable Object の ID を探す。だめならエラーのレスポンスを返す。
@@ -78,6 +96,14 @@ async function findRoom(
 ): Promise<{ roomId: RoomId; objectId: string } | Response> {
   const roomId = AnyRoomIdSchema.safeParse(c.req.param("roomId"));
   if (!roomId.success) return c.json(error(INVALID_ROOM_ID), 400);
+  // 6 桁の数字は、当てずっぽうで全部試せてしまうので、部屋があるか調べる前に回数を数える。
+  // Discord の部屋の ID は推測できないので数えない（Discord のプロキシを通ると、全員が同じ IP アドレスに見えうる）
+  if (
+    RoomIdSchema.safeParse(roomId.data).success &&
+    !(await withinLimit(c, c.env.ROOM_LOOKUP_LIMITER))
+  ) {
+    return tooManyRequests(c);
+  }
   const objectId = await registry(c.env).find(roomId.data);
   if (!objectId) return c.json(error(ROOM_NOT_FOUND), 404);
   return { roomId: roomId.data, objectId };
@@ -91,12 +117,63 @@ function readToken(c: AppContext): SessionToken | null {
   return result.success ? result.data : null;
 }
 
+/** リクエストの本文を読む。maxBytes を超えていれば null。Content-Length で超えると分かれば、読まずに断る */
+async function readBody(c: AppContext, maxBytes: number) {
+  if (Number(c.req.header("Content-Length")) > maxBytes) return null;
+  return readBodyUpTo(c.req.raw.body, maxBytes);
+}
+
+/**
+ * リクエストの本文を JSON として読む。JSON でないか、大きすぎれば null。中身は、使う側で Zod で確かめる。
+ * Content-Type が application/json のものだけを受け付ける。ほかのサイトのページからこの形で送ろうとすると、
+ * ブラウザが先にサーバーに確かめ（CORS のプリフライト）、許していないので送らない
+ */
+async function readJsonBody(c: AppContext): Promise<unknown> {
+  const type = c.req.header("Content-Type")?.split(";")[0]?.trim();
+  if (type?.toLowerCase() !== "application/json") return null;
+  const body = await readBody(c, JSON_BODY_MAX_BYTES);
+  if (!body) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return null;
+  }
+}
+
 /** リクエストの本文から名前を読む。正しくなければ null */
 async function readJoinRequest(c: AppContext) {
-  const json: unknown = await c.req.json().catch(() => null);
-  const result = JoinRequestSchema.safeParse(json);
+  const result = JoinRequestSchema.safeParse(await readJsonBody(c));
   return result.success ? result.data : null;
 }
+
+/** 写真や結果の画像の本文を読む前の確認（checkUpload・checkResultPost）で、断るときのレスポンス */
+function uploadRejected(
+  c: AppContext,
+  check: Exclude<UploadCheck, "ok">,
+  closedMessage: string,
+) {
+  switch (check) {
+    case "invalid":
+      return c.json(error(NOT_A_PLAYER), 401);
+    case "closed":
+      return c.json(error(closedMessage), 409);
+    case "tooMany":
+      return tooManyRequests(c);
+  }
+}
+
+// API の答え全部に付けるヘッダー。画面のファイル（/api 以外）のヘッダーは apps/web/public/_headers にある
+app.use("/api/*", async (c, next) => {
+  await next();
+  // WebSocket につながった答え（101）は、作り直すとつながりが切れるので触らない
+  if (c.res.status === 101) return;
+  // 先頭だけ JPEG に見せかけたファイルなどを、ブラウザがほかの形式（HTML など）として読まないようにする
+  c.header("X-Content-Type-Options", "nosniff");
+  // トークンなどが入るので、ブラウザや途中のサーバーに残さない（写真だけは、別の Cache-Control を付けている）
+  if (!c.res.headers.has("Cache-Control")) {
+    c.header("Cache-Control", "no-store");
+  }
+});
 
 // 動作確認用のエンドポイント。
 app.get("/api/health", (c) => {
@@ -105,6 +182,10 @@ app.get("/api/health", (c) => {
 
 // 部屋を作る。サーバーが 6 桁のルーム ID を発行し、作った人をホストとして参加させる
 app.post("/api/rooms", async (c) => {
+  // 大量に作られて、ルーム ID を使い切られないようにする
+  if (!(await withinLimit(c, c.env.ROOM_CREATE_LIMITER))) {
+    return tooManyRequests(c);
+  }
   const body = await readJoinRequest(c);
   if (!body) return c.json(error(INVALID_NAME), 400);
   const { roomId, objectId } = await registry(c.env).create();
@@ -181,23 +262,20 @@ app.post("/api/rooms/:roomId/photos", async (c) => {
   if (room instanceof Response) return room;
   const token = readToken(c);
   if (!token) return c.json(error(NOT_A_PLAYER), 401);
-  // Content-Length で大きすぎると分かれば、本文を読まずに断る
-  if (Number(c.req.header("Content-Length")) > PHOTO_MAX_BYTES) {
-    return c.json(error(PHOTO_TOO_LARGE), 413);
-  }
-  const photo = await readBodyUpTo(c.req.raw.body, PHOTO_MAX_BYTES);
+  // 送ってよい人か・送りすぎていないかを、大きな本文を読む前に確かめる
+  const check = await roomObject(c.env, room.objectId).checkUpload(token);
+  if (check !== "ok") return uploadRejected(c, check, UPLOAD_CLOSED);
+  const photo = await readBody(c, PHOTO_MAX_BYTES);
   if (!photo) return c.json(error(PHOTO_TOO_LARGE), 413);
-  // 形式は Content-Type ではなく、ファイルの先頭のバイトで確かめる
-  if (!isJpeg(photo)) return c.json(error("JPEG の画像を送ってください"), 415);
+  // 形式と縦横の大きさは、Content-Type ではなく、ファイルの中身で確かめる
+  const size = jpegSize(photo);
+  if (!size) return c.json(error("JPEG の画像を送ってください"), 415);
+  if (!fitsPhotoSize(size)) return c.json(error(PHOTO_TOO_LONG), 413);
   const result = await roomObject(c.env, room.objectId).uploadPhoto(
     token,
     photo,
   );
-  if (!result.ok) {
-    return result.reason === "invalid"
-      ? c.json(error(NOT_A_PLAYER), 401)
-      : c.json(error("いまは写真を出せません"), 409);
-  }
+  if (!result.ok) return uploadRejected(c, result.reason, UPLOAD_CLOSED);
   return c.json({ postId: result.postId } satisfies UploadPhotoResponse, 201);
 });
 
@@ -229,8 +307,6 @@ app.get("/api/rooms/:roomId/photos/:postId", async (c) => {
       // Vary: 同じブラウザの別のタブ（別の参加者）には、キャッシュから返さず、サーバーで確かめる
       "Cache-Control": "private, max-age=86400, immutable",
       Vary: "Authorization",
-      // 先頭だけ JPEG に見せかけたファイルを、ブラウザがほかの形式（HTML など）として読まないようにする
-      "X-Content-Type-Options": "nosniff",
     },
   });
 });
@@ -240,6 +316,7 @@ app.get("/api/rooms/:roomId/photos/:postId", async (c) => {
 const DISCORD_NOT_CONFIGURED = "Discord で遊ぶための設定がまだです";
 const DISCORD_UNAVAILABLE =
   "Discord につながりませんでした。もう一度試してください";
+const RESULT_POST_CLOSED = "いまは VC のチャットに送れません";
 
 // Discord の部屋で結果（result）に進んだときに、ホストの画面が作った画像（写真に虫眼鏡を重ねたもの）を受け取り、
 // コメントなどの文と一緒に、1 つのメッセージにまとめて VC のチャットに送る。
@@ -254,10 +331,10 @@ app.post("/api/rooms/:roomId/result-images", async (c) => {
   if (!token) return c.json(error(NOT_A_PLAYER), 401);
   const config = discordConfig(c.env);
   if (!config) return c.json(error(DISCORD_NOT_CONFIGURED), 503);
-  if (Number(c.req.header("Content-Length")) > RESULT_IMAGES_MAX_BYTES) {
-    return c.json(error(PHOTO_TOO_LARGE), 413);
-  }
-  const body = await readBodyUpTo(c.req.raw.body, RESULT_IMAGES_MAX_BYTES);
+  // 送ってよい人か・送りすぎていないかを、大きな本文を読む前に確かめる
+  const check = await roomObject(c.env, room.objectId).checkResultPost(token);
+  if (check !== "ok") return uploadRejected(c, check, RESULT_POST_CLOSED);
+  const body = await readBody(c, RESULT_IMAGES_MAX_BYTES);
   if (!body) return c.json(error(PHOTO_TOO_LARGE), 413);
   const form = await new Response(body, {
     headers: { "Content-Type": c.req.header("Content-Type") ?? "" },
@@ -270,14 +347,9 @@ app.post("/api/rooms/:roomId/result-images", async (c) => {
     ...images.photos.keys(),
   ]);
   if (!result.ok) {
-    switch (result.reason) {
-      case "invalid":
-        return c.json(error(NOT_A_PLAYER), 401);
-      case "mismatch":
-        return c.json(error("写真の数が合いません"), 400);
-      case "closed":
-        return c.json(error("いまは VC のチャットに送れません"), 409);
-    }
+    return result.reason === "mismatch"
+      ? c.json(error("写真の数が合いません"), 400)
+      : uploadRejected(c, result.reason, RESULT_POST_CLOSED);
   }
   const message = buildResultMessage(result.photos, result.prompt);
   try {
@@ -317,9 +389,10 @@ app.get("/api/discord/config", (c) => {
 app.post("/api/discord/token", async (c) => {
   const config = discordConfig(c.env);
   if (!config) return c.json(error(DISCORD_NOT_CONFIGURED), 503);
-  const body = DiscordTokenRequestSchema.safeParse(
-    await c.req.json().catch(() => null),
-  );
+  if (!(await withinLimit(c, c.env.DISCORD_AUTH_LIMITER))) {
+    return tooManyRequests(c);
+  }
+  const body = DiscordTokenRequestSchema.safeParse(await readJsonBody(c));
   if (!body.success) return c.json(error("認可のコードがありません"), 400);
   try {
     const accessToken = await exchangeCode(config, body.data.code);
@@ -336,14 +409,15 @@ app.post("/api/discord/token", async (c) => {
 app.post("/api/discord/rooms", async (c) => {
   const config = discordConfig(c.env);
   if (!config) return c.json(error(DISCORD_NOT_CONFIGURED), 503);
+  if (!(await withinLimit(c, c.env.DISCORD_AUTH_LIMITER))) {
+    return tooManyRequests(c);
+  }
   const accessToken = c.req.header("Authorization")?.replace(/^Bearer /, "");
   if (!accessToken) return c.json(error("Discord の認可がありません"), 401);
-  const body = DiscordJoinRequestSchema.safeParse(
-    await c.req.json().catch(() => null),
-  );
+  const body = DiscordJoinRequestSchema.safeParse(await readJsonBody(c));
   if (!body.success) return c.json(error("インスタンスがありません"), 400);
   try {
-    const user = await fetchCurrentUser(accessToken);
+    const user = await fetchCurrentUser(config, accessToken);
     const instance = await fetchActivityInstance(config, body.data.instanceId);
     if (!instance?.users.includes(user.id)) {
       return c.json(error("このアクティビティに参加していません"), 403);

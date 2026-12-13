@@ -8,6 +8,7 @@ import {
 } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import {
+  authorizedUserOf,
   avatarUrlOf,
   botInGuildOf,
   buildResultMessage,
@@ -41,6 +42,36 @@ describe("discordConfig", () => {
   });
 });
 
+describe("authorizedUserOf", () => {
+  const user = {
+    id: "268473310986240001",
+    username: "user_name",
+    global_name: "表示名",
+    avatar: HASH,
+  };
+  const authorization = {
+    application: { id: "111", name: "ミカタ！" },
+    scopes: ["identify", "guilds.members.read"],
+    expires: "2026-12-21T00:00:00+00:00",
+    user,
+  };
+
+  it("このアプリに出した認可なら、本人を返す", () => {
+    expect(authorizedUserOf(authorization, "111")).toEqual(user);
+  });
+
+  it("ほかのアプリに出した認可なら、有効でも null（なりすましを防ぐ）", () => {
+    expect(authorizedUserOf(authorization, "222")).toBeNull();
+  });
+
+  it("本人の情報がない（スコープ identify がない）・形が違うなら null", () => {
+    const { user: _, ...withoutUser } = authorization;
+    expect(authorizedUserOf(withoutUser, "111")).toBeNull();
+    expect(authorizedUserOf({ user }, "111")).toBeNull();
+    expect(authorizedUserOf(null, "111")).toBeNull();
+  });
+});
+
 describe("playerNameOf", () => {
   const user = { username: "user_name", global_name: "表示名" };
 
@@ -55,6 +86,14 @@ describe("playerNameOf", () => {
 
   it("空白だけのニックネームは使わない", () => {
     expect(playerNameOf(user, { nick: "   " })).toBe("表示名");
+  });
+
+  it("見えない文字は除き、見える文字がない名前は使わない", () => {
+    expect(playerNameOf(user, { nick: "\u202eニッ\u200bク" })).toBe("ニック");
+    expect(playerNameOf(user, { nick: "\u3164\u200b" })).toBe("表示名");
+    expect(playerNameOf({ username: "\u2800", global_name: null }, null)).toBe(
+      "ゲスト",
+    );
   });
 
   it("名前の上限までで切り、参加者の名前のスキーマに合う", () => {
@@ -146,6 +185,26 @@ describe("buildResultMessage", () => {
     ]);
     expect(first?.footer.text).toBe("ミカタ！ ・ お題: 好きな場所");
     expect(second?.image.url).toBe("attachment://photo-2.jpg");
+  });
+
+  it("コメントを書いた人の名前の書式も打ち消す（フィールドの名前には書式が効くため）", () => {
+    const { payload } = buildResultMessage(
+      [
+        {
+          ...haruto,
+          comments: [
+            { authorName: "**A**", text: "いい", pointed: true },
+            { authorName: "_B_", text: "いい", pointed: false },
+          ],
+        },
+      ],
+      null,
+    );
+    expect(payload.embeds[0]?.fields.map((f) => f.name)).toEqual([
+      "本人のコメント",
+      "\\*\\*A\\*\\*（写真の一部分）",
+      "\\_B\\_",
+    ]);
   });
 
   it("誰にも通知しない", () => {

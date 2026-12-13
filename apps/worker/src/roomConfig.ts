@@ -42,3 +42,31 @@ export const DISCONNECT_LEAVE_DELAY_MS = 15 * 1000;
  * 画面は「アプリを追加」を押したあと、しばらく確かめ直しを頼むので、Discord の API に送りすぎないようにする
  */
 export const DISCORD_BOT_CHECK_INTERVAL_MS = 5 * 1000;
+
+// 仮: 送りすぎの制限。画面からふつうに送る量では届かない大きさにし、ツールなどで大量に送られたときだけ止める。
+// 参加者ごとの回数は、部屋の Durable Object のメモリで数える。IP アドレスごとの回数は wrangler.jsonc の ratelimits にある
+
+/** 1 人が 1 分に写真をアップロードできる回数（選び直しや切り抜き直しのたびに送る） */
+export const PHOTO_UPLOAD_LIMIT_PER_MINUTE = 20;
+
+/** 1 人が 1 分に、VC のチャットに送る画像を送れる回数（ふつうは 1 回の結果で 1 回だけ） */
+export const RESULT_IMAGES_LIMIT_PER_MINUTE = 3;
+
+/**
+ * 1 人が WebSocket で、MESSAGE_WINDOW_MS のあいだに送れるメッセージの数。超えたら接続を閉じる。
+ * 電波が悪くて、たまっていたリアクションの連打（画面でも 1 秒に 10 回まで）がまとめて届いても閉じないよう、長めの時間で数える
+ */
+export const MESSAGE_LIMIT = 200;
+export const MESSAGE_WINDOW_MS = 10 * 1000;
+
+/** WebSocket の 1 つのメッセージの長さの上限（文字）。画面から送るものは、長くても数百文字 */
+export const MESSAGE_MAX_LENGTH = 4 * 1024;
+
+/**
+ * つないだだけで、まだ hello を送っていない接続を、1 つの部屋で何本まで持つか。超えたら古いものから閉じる
+ * （画面は、つないだらすぐ hello を送る。デプロイのあとに全員が一度につなぎ直しても足りる数にする）
+ */
+export const PENDING_CONNECTIONS_MAX = 100;
+
+/** API の JSON の本文の大きさの上限（バイト）。受け取るのは、名前・Discord の認可のコード・インスタンスの ID だけ */
+export const JSON_BODY_MAX_BYTES = 4 * 1024;

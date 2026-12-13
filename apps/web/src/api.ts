@@ -39,11 +39,20 @@ const postJson = (input: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+/** 短いあいだに送りすぎて、サーバーに断られたか（少し待てば、また受け付ける） */
+const TOO_MANY_REQUESTS = 429;
+
 /** 部屋を作り、ホストとして参加する */
 export async function createRoom(name: PlayerName): Promise<Room> {
   const res = await postJson("/api/rooms", { name });
   if (!res.ok) {
-    throw new ApiError("部屋を作れませんでした。もう一度試してください。");
+    const message =
+      res.status === TOO_MANY_REQUESTS ? await serverMessage(res) : null;
+    throw new ApiError(
+      message
+        ? `${message}。`
+        : "部屋を作れませんでした。もう一度試してください。",
+    );
   }
   return JoinResponseSchema.parse(await res.json());
 }
@@ -57,8 +66,8 @@ export async function joinRoom(
   if (res.status === 404) {
     throw new ApiError("そのルーム ID の部屋は見つかりませんでした。");
   }
-  if (res.status === 409) {
-    // 部屋がいっぱい・もう始まっている
+  if (res.status === 409 || res.status === TOO_MANY_REQUESTS) {
+    // 部屋がいっぱい・もう始まっている・短いあいだに送りすぎた
     const message = await serverMessage(res);
     throw new ApiError(message ? `${message}。` : NETWORK_ERROR);
   }

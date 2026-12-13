@@ -22,11 +22,10 @@
     <!-- PWA（ホーム画面に追加して使う）。作り方は apps/web/CLAUDE.md の「PWA」 -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Discord に貼ったときの埋め込みの色（オレンジ）。ブラウザではアドレスバーなどの色になるので、
-         すぐに画面の背景の色に戻す（Discord はスクリプトを動かさず、書いてある値を読む） -->
+         すぐに画面の背景の色に戻す（Discord はスクリプトを動かさず、書いてある値を読む）。
+         スクリプトは、ここに直接書くと CSP（public/_headers）で止まるので、ファイルにして読み込む -->
     <meta name="theme-color" content="#f88f1f" />
-    <script>
-      document.querySelector('meta[name="theme-color"]').content = "#f4f6ea";
-    </script>
+    <script async src="/theme-color.js"></script>
   </head>
   <body>
     <div id="root"></div>

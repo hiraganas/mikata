@@ -115,7 +115,7 @@
 - SNS や Discord にリンクを貼ったときの題名・説明・画像は、`index.html` の `<meta>` に書く。説明は「1 枚の写真に、みんなのミカタ（見方）をぶつけ合うツール」。説明を変えたら、`description` と `og:description` の両方を直す。
 - 画像は `public/ogp.png`（1200 × 630px）。差し替えるときは、同じ大きさで同じ名前にする。`og:image` は相対パスだと読まれないので、本番の URL（`https://mikata.hiraganas.workers.dev/ogp.png`）を書く。URL が変わったら直す。
 - どの URL（ルームの URL・`/terms`・`/privacy` も）でも同じ `index.html` を返すので、同じものが出る。`og:url` は書かない（ルームの URL を貼ったときに、埋め込みのリンク先がトップ画面になるのを避けるため）。
-- **Discord の埋め込みの色は `theme-color`（`#f88f1f`）で決まる。** 同じ値が、ブラウザのアドレスバーなどの色にもなるので、`index.html` のスクリプトで、開いたらすぐに背景の色（`#f4f6ea`）に戻す。Discord はスクリプトを動かさないので、書いてある値を読む。背景の色を変えたら、このスクリプトの値も直す。
+- **Discord の埋め込みの色は `theme-color`（`#f88f1f`）で決まる。** 同じ値が、ブラウザのアドレスバーなどの色にもなるので、`public/theme-color.js`（`index.html` から読み込む）で、開いたらすぐに背景の色（`#f4f6ea`）に戻す。Discord はスクリプトを動かさないので、書いてある値を読む。背景の色を変えたら、このスクリプトの値も直す。
 
 ## フォント
 
@@ -137,6 +137,19 @@
   - ホーム画面に追加せず、ブラウザのタブで開いたときも、Service Worker は動くので、同じように知らせる（ふつうの読み込み直しでは、待っている Service Worker に切り替わらないため）。
 - **「アプリとして追加」:** Chrome / Edge が送ってくる `beforeinstallprompt` を止めて（スマホの画面の下に出る案内を出さないため）取っておき、ヘルプの「アプリとして追加」から出す（`src/layout/InstallGuide.tsx`）。iPhone・iPad にはこのイベントがないので、手順を出す。
 - **オフライン:** `useOnline`（`navigator.onLine`）が `false` のとき、`App.tsx` で、どの画面でも上に「インターネットにつながっていません」と出す。このときは「サーバーとの接続が切れました」は出さない。
+
+## セキュリティのヘッダー
+
+画面のファイル（`/api` 以外）に付けるヘッダーは、`public/_headers` に書く（Cloudflare の Workers Static Assets が読む。どの URL にも付く）。`/api` のヘッダーは `apps/worker/src/index.ts` で付ける。
+
+- **CSP（`Content-Security-Policy`）で、アプリの中から配信しているものだけを動かす。** 参加者が入れた文が、まちがって HTML として出てしまっても、スクリプトが動いたり、外のサイトに送られたりしないようにするため。止まったものは、ブラウザの開発者ツールの Console に出る。
+  - **`index.html` に、スクリプトを直接書かない**（止まる）。`public/` にファイルを置いて読み込む（例: `theme-color.js`）。`eval` と WebAssembly も止まる。
+  - 外のサイトのもの（画像・API など）を使うときは、CSP にも足す。`fetch` で `blob:` の URL を読むのも止まる。
+  - スタイルだけは、直接書いたものも許す（`style-src` の `'unsafe-inline'`）。Discord が `--discord-safe-area-inset-*` を入れるのを止めないため。
+  - WebSocket は、`'self'` に含めないブラウザ（古い Safari など）のために、`wss://` の URL も書いている。本番の URL が変わったら直す。
+- **`frame-ancestors` と `X-Frame-Options` は付けない。** Discord が、アクティビティを iframe で開くため。
+- **開発サーバー（`http://localhost:5173`）では付かない。** 確かめるときは、`http://127.0.0.1:8787`（ビルドした画面）を開く。
+- **Discord の中での動きは、手元では確かめられない。** `_headers` を変えたら、デプロイしたあとに、Discord の中でも最後まで遊べるか確かめる。
 
 ## バージョンとビルド番号（決定）
 
@@ -185,7 +198,7 @@
 
 サーバー側（保存・確認・返し方）は `apps/worker/CLAUDE.md` にある。
 
-- **クライアントで切り抜き・縮小・EXIF の削除をしてから送る。** 長い辺と JPEG の画質は `src/photo/photoConfig.ts` の `PHOTO_MAX_LONG_SIDE` と `PHOTO_QUALITY`。canvas に描いて書き出すので、位置情報などの EXIF は残らない。
+- **クライアントで切り抜き・縮小・EXIF の削除をしてから送る。** 長い辺は `packages/shared` の `PHOTO_MAX_LONG_SIDE`（サーバーも、これより大きい写真を断る）、JPEG の画質は `src/photo/photoConfig.ts` の `PHOTO_QUALITY`。canvas に描いて書き出すので、位置情報などの EXIF は残らない。
 - 写真は Worker の API から、トークンを付けて受け取る。画面では `fetch` で受け取り、object URL にして表示する（`<img src>` ではトークンを送れないため）。
 
 ## 視点カード（決定）
