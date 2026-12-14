@@ -202,6 +202,15 @@
 
 - **クライアントで切り抜き・縮小・EXIF の削除をしてから送る。** 長い辺は `packages/shared` の `PHOTO_MAX_LONG_SIDE`（サーバーも、これより大きい写真を断る）、JPEG の画質は `src/photo/photoConfig.ts` の `PHOTO_QUALITY`。canvas に描いて書き出すので、位置情報などの EXIF は残らない。
 - 写真は Worker の API から、トークンを付けて受け取る。画面では `fetch` で受け取り、object URL にして表示する（`<img src>` ではトークンを送れないため）。
+- **写真の拡大（決まりごとはルートの `CLAUDE.md` の「写真の拡大」）は、`src/photo/RoomPhoto.tsx` の中だけで行う。** 写真の箱（`.room-photo-box`）を、左上を基準に `transform: translate() scale()` で大きくする。虫眼鏡は箱の中にあり、大きさは `cqw`・`cqh`（transform では変わらない）で決めているので、写真と一緒に大きくなる。虫眼鏡を置く場所は、押した場所を箱の `getBoundingClientRect`（transform も入る）で割合にするので、拡大したままでも合う。計算は `src/photo/photoZoom.ts`、指・ホイール・ドラッグの受け付けは `src/photo/usePhotoZoom.ts`。
+  - 指は Pointer Events ではなく Touch Events で受け付け、`passive: false` の listener で `preventDefault` して、画面のスクロールとブラウザの拡大を止める。拡大していないときは、1 本指では画面をスクロールできるようにしておくため（`touch-action: none` にすると、写真の上でスクロールできなくなる）。拡大しているあいだだけ、枠に `.zoomed` を付けて `touch-action: none` にする。
+  - コメントの「一部分」で 2 本目の指が触れたら、1 本目の指で動かした虫眼鏡を、押す前の場所（`pickedPoint`）に戻す。ピンチのたびに、虫眼鏡が指の場所に動かないようにするため。
+  - マウスのホイールは、`passive: false` の listener で `preventDefault` し、写真の上では画面をスクロールさせずに拡大・縮小する。Ctrl+ホイール（トラックパッドのピンチ）は 1 回に送ってくる量が小さいので、倍率の変え方を大きくする（`PINCH_ZOOM_RATE`）。
+  - 拡大しているときのマウスは、枠（`.room-photo`）で受け付けてドラッグで動かす。「一部分」のときは、虫眼鏡を置く透明なボタンは押したときに置かず、ドラッグせずに離したら（`TAP_SLOP` の px より動かなければ）、その場所に置く（`onTap`）。
+  - 動かせる範囲は、枠（見えているところ）と、中身（写真の箱に、下の余白や虫眼鏡の絵を足した範囲）で決める（`photoZoom.ts` の `clampZoom`）。中身が枠より小さい向きでは真ん中に置き、大きい向きでは、中身の外が枠の中に見えないようにする。
+  - 「一部分」で拡大しているとき（`onPick`）は、`src/photo/magnifierArt.ts` の `MAGNIFIER_ZOOM_REACH`（大の虫眼鏡の `tipToLens` のうち、2 つの絵で大きいほう。虫眼鏡の大きさでは変えない）のぶんだけ、中身を広げる（ずれの向きの反対側）。虫眼鏡と同じく写真の大きさで換算し、拡大した倍率も掛ける。下には、柄の先を下の端ぴったりに合わせなくても置けるよう、さらに画面の 50px（`usePhotoZoom.ts` の `PICK_BOTTOM_MARGIN`）を足す。
+  - 共有とふりかえりの写真（`fitMagnifiers`）では、虫眼鏡の絵（`.magnifier` と、柄の先の Discord のアイコン）が写真からはみ出したところまで中身に入れ、拡大していないときは、中身が全部枠に収まる倍率（`photoZoom.ts` の `baseScale`）で出す。描くたびに `useLayoutEffect` で測り直し（画面に出る前に直すので、ちらつかない）、変わっていればゆっくり合わせる（はじめて出すときは、動かさずにそのまま出す）。虫眼鏡の絵の範囲は、拡大のあいだ transform で箱が動いていても測れるよう、`getBoundingClientRect` ではなく、`offsetLeft` などと虫眼鏡の自分の translate から出す（`layoutExtent`）。
+  - 拡大しない枠（ボタンが入らない小さい枠）は、`zoomable={false}` を渡す。
 
 ## 視点カード（決定）
 

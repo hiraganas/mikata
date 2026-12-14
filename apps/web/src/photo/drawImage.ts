@@ -118,17 +118,19 @@ function drawWithEdge(
   draw();
 }
 
-/**
- * 写真の上に虫眼鏡を描く。photo は写真を描いた範囲。
- * 大きさは、画面と同じく写真の幅と高さから決める（どの大きさの画像でも、写真に対して同じ大きさになる）
- */
-export async function drawMagnifiers(
-  ctx: CanvasRenderingContext2D,
+/** 絵を読み込んだ虫眼鏡（loadMagnifiers） */
+export type LoadedMagnifier = {
+  mark: MagnifierMark;
+  art: HTMLImageElement;
+  /** Discord のアイコン。あれば虫眼鏡だけの絵を描き、柄の先にアイコンを出す */
+  discordIcon: AvatarImage | null;
+};
+
+/** 虫眼鏡の絵を読み込む（描く順番は、コメントの順のまま） */
+export async function loadMagnifiers(
   marks: readonly MagnifierMark[],
-  photo: Rect,
-) {
-  // 先に絵を全部読み込む（描く順番は、コメントの順のまま）
-  const loaded = await Promise.all(
+): Promise<LoadedMagnifier[]> {
+  return Promise.all(
     marks.map(async (mark) => {
       const icon = mark.avatarUrl
         ? await loadAvatar(mark.avatar, mark.avatarUrl)
@@ -144,28 +146,86 @@ export async function drawMagnifiers(
       return { mark, art, discordIcon };
     }),
   );
+}
+
+/** 虫眼鏡の絵と、柄の先の Discord のアイコンを描く範囲。photo は写真を描いた範囲 */
+function magnifierLayout(m: LoadedMagnifier, photo: Rect) {
   const unit = (photo.w + photo.h) / MAGNIFIER_BASE_SIZE;
-  for (const { mark, art, discordIcon } of loaded) {
-    const shape = discordIcon ? PLAIN_MAGNIFIER : CHARACTER_MAGNIFIER;
-    const w = shape.width * unit * MAGNIFIER_SCALES[mark.point.size];
-    const h = w / shape.aspect;
-    // レンズの真ん中を、置いた場所に合わせる
-    const x = photo.x + mark.point.x * photo.w - w * shape.lensX;
-    const y = photo.y + mark.point.y * photo.h - h * shape.lensY;
+  const shape = m.discordIcon ? PLAIN_MAGNIFIER : CHARACTER_MAGNIFIER;
+  const w = shape.width * unit * MAGNIFIER_SCALES[m.mark.point.size];
+  const h = w / shape.aspect;
+  // レンズの真ん中を、置いた場所に合わせる
+  const art: Rect = {
+    x: photo.x + m.mark.point.x * photo.w - w * shape.lensX,
+    y: photo.y + m.mark.point.y * photo.h - h * shape.lensY,
+    w,
+    h,
+  };
+  // 柄の先の左に、Discord のアイコンを小さく出す（小・中・大では大きさを変えない）
+  const icon: Rect | null = m.discordIcon
+    ? {
+        x:
+          art.x + w * PLAIN_MAGNIFIER.anchorX + PLAIN_MAGNIFIER.avatarDx * unit,
+        y: art.y + h + PLAIN_MAGNIFIER.avatarDy * unit,
+        w: PLAIN_MAGNIFIER.avatarSize * unit,
+        h: PLAIN_MAGNIFIER.avatarSize * unit,
+      }
+    : null;
+  return { unit, art, icon };
+}
+
+/**
+ * 写真と、写真からはみ出した虫眼鏡の絵を合わせた範囲（画面の fitMagnifiers と同じ。視点カードで、絵まで枠に収めるため）。
+ * 絵のまわりの白いふちと影のぶん、少し広げる
+ */
+export function magnifiersBounds(
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+): Rect {
+  let left = photo.x;
+  let top = photo.y;
+  let right = photo.x + photo.w;
+  let bottom = photo.y + photo.h;
+  for (const m of loaded) {
+    const { unit, art, icon } = magnifierLayout(m, photo);
+    const edge = 3 * unit;
+    for (const r of icon ? [art, icon] : [art]) {
+      left = Math.min(left, r.x - edge);
+      top = Math.min(top, r.y - edge);
+      right = Math.max(right, r.x + r.w + edge);
+      bottom = Math.max(bottom, r.y + r.h + edge);
+    }
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** 読み込んだ虫眼鏡を、写真の上に描く。photo は写真を描いた範囲 */
+export function drawLoadedMagnifiers(
+  ctx: CanvasRenderingContext2D,
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+) {
+  for (const m of loaded) {
+    const { unit, art, icon } = magnifierLayout(m, photo);
     drawWithEdge(ctx, unit, () => {
-      ctx.drawImage(art, x, y, w, h);
-      if (discordIcon) {
-        // 柄の先の左に、Discord のアイコンを小さく出す（小・中・大では大きさを変えない）
-        drawAvatar(
-          ctx,
-          discordIcon,
-          x + w * PLAIN_MAGNIFIER.anchorX + PLAIN_MAGNIFIER.avatarDx * unit,
-          y + h + PLAIN_MAGNIFIER.avatarDy * unit,
-          PLAIN_MAGNIFIER.avatarSize * unit,
-        );
+      ctx.drawImage(m.art, art.x, art.y, art.w, art.h);
+      if (m.discordIcon && icon) {
+        drawAvatar(ctx, m.discordIcon, icon.x, icon.y, icon.w);
       }
     });
   }
+}
+
+/**
+ * 写真の上に虫眼鏡を描く。photo は写真を描いた範囲。
+ * 大きさは、画面と同じく写真の幅と高さから決める（どの大きさの画像でも、写真に対して同じ大きさになる）
+ */
+export async function drawMagnifiers(
+  ctx: CanvasRenderingContext2D,
+  marks: readonly MagnifierMark[],
+  photo: Rect,
+) {
+  drawLoadedMagnifiers(ctx, await loadMagnifiers(marks), photo);
 }
 
 /** canvas を JPEG にする */

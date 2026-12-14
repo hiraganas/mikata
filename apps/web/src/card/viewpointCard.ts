@@ -5,10 +5,12 @@ import {
   canvasToJpeg,
   createCanvas,
   drawAvatar,
-  drawMagnifiers,
+  drawLoadedMagnifiers,
   loadAvatar,
   loadImage,
+  loadMagnifiers,
   type MagnifierMark,
+  magnifiersBounds,
 } from "../photo/drawImage";
 
 // 視点カード（結果画面で保存する画像と、Discord の VC のチャットに送るまとめ画像）を描く。写真 1 枚ごとに、写真（虫眼鏡つき）・撮った人・本人のコメント・
@@ -320,7 +322,7 @@ async function drawCard(
   const x = left + CARD_PADDING;
   let y = top + CARD_PADDING;
 
-  // 写真（切り取らず、枠の真ん中に置く）と虫眼鏡。虫眼鏡は、画面と同じく写真の枠からはみ出した分を切る
+  // 写真（切り取らず、枠の真ん中に置く）と虫眼鏡
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(x, y, INNER_WIDTH, card.frameHeight, INNER_RADIUS);
@@ -330,19 +332,26 @@ async function drawCard(
   const ratio = card.photo.naturalWidth / card.photo.naturalHeight || 1;
   const photoWidth = Math.min(INNER_WIDTH, card.frameHeight * ratio);
   const photoHeight = photoWidth / ratio;
-  const photoRect = {
-    x: x + (INNER_WIDTH - photoWidth) / 2,
-    y: y + (card.frameHeight - photoHeight) / 2,
-    w: photoWidth,
-    h: photoHeight,
-  };
-  ctx.drawImage(card.photo, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
   const marks: MagnifierMark[] = card.data.comments.flatMap((c) =>
     c.point && c.showMagnifier
       ? [{ point: c.point, avatar: c.avatar, avatarUrl: c.avatarUrl }]
       : [],
   );
-  await drawMagnifiers(ctx, marks, photoRect);
+  const loaded = await loadMagnifiers(marks);
+  // 写真からはみ出した虫眼鏡の絵まで、全部が枠に収まるようにする（画面の fitMagnifiers と同じ）。
+  // はみ出していれば写真を小さくし、写真と絵を合わせた範囲を、枠の真ん中に置く。
+  // 虫眼鏡の大きさは写真の大きさに合わせて変わるので、写真と一緒に同じ割合で小さくなる
+  const base = { x: 0, y: 0, w: photoWidth, h: photoHeight };
+  const bounds = magnifiersBounds(loaded, base);
+  const fit = Math.min(1, INNER_WIDTH / bounds.w, card.frameHeight / bounds.h);
+  const photoRect = {
+    x: x + (INNER_WIDTH - bounds.w * fit) / 2 - bounds.x * fit,
+    y: y + (card.frameHeight - bounds.h * fit) / 2 - bounds.y * fit,
+    w: photoWidth * fit,
+    h: photoHeight * fit,
+  };
+  ctx.drawImage(card.photo, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  drawLoadedMagnifiers(ctx, loaded, photoRect);
   ctx.restore();
   y += card.frameHeight + 10;
 

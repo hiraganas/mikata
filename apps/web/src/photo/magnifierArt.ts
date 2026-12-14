@@ -86,3 +86,15 @@ export function tipToLens(
     y: (shape.lensY - shape.anchorY) * h,
   };
 }
+
+/**
+ * 写真を拡大しているときに、写真の端より外に動かしてよい量（基準の大きさのときの px。photoZoom.ts の ZoomReach）。
+ * 柄の先からレンズの真ん中までのずれ（tipToLens）のうち、大の虫眼鏡で、2 つの絵のずれの大きいほうを使う。
+ * 虫眼鏡の大きさや絵で変えず、いつもこの量にする（小・中でも、置きやすいように広めに空ける）
+ */
+export const MAGNIFIER_ZOOM_REACH = (() => {
+  const a = tipToLens(false, "large");
+  const b = tipToLens(true, "large");
+  const larger = (u: number, v: number) => (Math.abs(u) >= Math.abs(v) ? u : v);
+  return { x: larger(a.x, b.x), y: larger(a.y, b.y) };
+})();
