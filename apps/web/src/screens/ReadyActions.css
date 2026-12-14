@@ -25,6 +25,17 @@
   }
 }
 
+/* 「準備OK」を押したあとの「取り消す」。主なボタンではないので、文字の幅だけにして、「待機中…」を広く取る */
+.screen-actions > .btn.ready-cancel {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 760px) {
+  .screen-actions > .btn.ready-cancel {
+    min-width: 120px;
+  }
+}
+
 /* ホストが「準備OK」を押したあとの「待機中…」。ほかの人の「待機中…」と同じ灰色にするが、長押しできる。
    長押しすると、左から右へ色がたまり、いっぱいになったら進む */
 .hold-button {

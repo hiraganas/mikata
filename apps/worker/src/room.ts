@@ -1318,6 +1318,9 @@ export class Room extends DurableObject<Env> {
       case "ready":
         await this.ready(ws, sender, parsed.step);
         return;
+      case "unready":
+        await this.unready(ws, sender, parsed.step);
+        return;
       case "reaction":
         this.reaction(sender, parsed.kind);
         return;
@@ -1601,6 +1604,24 @@ export class Room extends DurableObject<Env> {
     const photoKeys = this.proceedIfReady();
     await this.commit();
     for (const key of photoKeys ?? []) await this.deletePhotoObject(key);
+  }
+
+  /**
+   * 「準備OK」の取り消し。step は ready と同じで、いまの step と違えば（押すのと同時に次に進んだ）何もしない。
+   * 全員そろったら、押したときにすぐ次に進んでいるので、そろったあとに取り消されることはない
+   */
+  private async unready(ws: WebSocket, sender: PlayerRow, step: number) {
+    const room = this.readRoom();
+    if (!room || step !== room.step) return;
+    if (!isAwaitingReady(room)) {
+      send(ws, { type: "error", error: "いまは「準備OK」を取り消せません" });
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "DELETE FROM ready WHERE player_id = ?",
+      sender.id,
+    );
+    await this.commit();
   }
 
   private markReady(playerId: PlayerId) {
