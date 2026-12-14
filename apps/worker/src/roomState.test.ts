@@ -40,8 +40,13 @@ const base: RoomData = {
   ],
   leftPlayers: [],
   watchers: [
-    { id: "w1", name: "観戦-そら", waiting: true },
-    { id: "w2", name: "観戦-りく", waiting: false },
+    {
+      id: "w1",
+      name: "観戦-そら",
+      avatarUrl: "https://cdn.discordapp.com/avatars/1/a.webp",
+      waiting: true,
+    },
+    { id: "w2", name: "観戦-りく", avatarUrl: null, waiting: false },
   ],
   connectedIds: new Set(["p1", "p3"]),
   step: 0,

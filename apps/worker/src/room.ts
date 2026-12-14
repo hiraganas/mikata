@@ -2522,6 +2522,7 @@ export class Room extends DurableObject<Env> {
       watchers: this.readWatchers().map((w) => ({
         id: w.id,
         name: w.name,
+        avatarUrl: w.avatarUrl,
         waiting: w.waitingSince !== null,
       })),
       connectedIds: new Set(
