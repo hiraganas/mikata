@@ -563,29 +563,52 @@
   margin-bottom: 0;
 }
 
-.lobby-discord .hint {
-  margin: 0;
-}
-
-/* Bot（アプリ）がサーバーに入っているとき。終わったことなので青緑 */
+/* Bot（アプリ）の様子。サーバーに入っているときは、終わったことなので青緑 */
 .bot-status {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0;
+  /* 上のトグルの下まで文が伸びないよう、トグルの幅（56px）と、文とのあいだ（12px）を空ける */
+  padding-right: 68px;
   color: var(--teal);
   font-size: 13px;
   font-weight: 700;
 }
 
+/* アプリが追加されていない・権限が足りないとき */
+.bot-status.lacking {
+  color: var(--error);
+}
+
 .bot-status-icon {
   flex: none;
+  /* 画面の倍率によっては、画素に合わせる丸めで、文だけが上に寄って見える。そうならないよう、アイコンを少し上げる */
+  position: relative;
+  top: -0.3px;
+}
+
+/* 権限のポップアップを開く「？」。押しやすい大きさにし、上下は行を高くしないよう、行からはみ出させる */
+.bot-status-help {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -9px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
 }
 
 .bot-add {
   display: grid;
   justify-items: start;
-  gap: 6px;
+  /* 文とボタンの空きを、上の説明の文との空き（.lobby-discord の gap と、字の下の空き）とそろえる */
+  gap: 10px;
 }
 
 .bot-add .btn {

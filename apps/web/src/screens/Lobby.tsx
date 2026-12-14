@@ -226,6 +226,7 @@ export function Lobby({
             <DiscordSettings
               postToChannel={roomState.discord.postToChannel}
               botInGuild={roomState.discord.botInGuild}
+              botPermissions={roomState.discord.botPermissions}
               isHost={isHost}
               onChangePostToChannel={onSetChannelPost}
               onAddBot={onAddDiscordBot}

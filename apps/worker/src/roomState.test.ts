@@ -588,7 +588,12 @@ describe("roomStateFor: 観戦している人", () => {
 
 describe("roomStateFor: Discord の部屋", () => {
   it("Discord の部屋の設定を、そのまま送る。Web 版の部屋では null", () => {
-    const discord = { canPost: true, postToChannel: false, botInGuild: false };
+    const discord = {
+      canPost: true,
+      postToChannel: false,
+      botInGuild: false,
+      botPermissions: null,
+    };
     expect(stateFor("p2", { discord }).discord).toEqual(discord);
     expect(stateFor("p2", {}).discord).toBeNull();
   });
