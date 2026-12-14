@@ -1,0 +1,41 @@
+/* 変更内容のポップアップの本文（GitHub が Markdown から作った HTML） */
+.release-notes {
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.release-notes > :first-child {
+  margin-top: 0;
+}
+
+.release-notes > :last-child {
+  margin-bottom: 0;
+}
+
+.release-notes :is(h1, h2, h3, h4) {
+  margin: 16px 0 6px;
+  font-size: 15px;
+}
+
+.release-notes p {
+  margin: 0 0 8px;
+}
+
+.release-notes :is(ul, ol) {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+
+.release-notes li + li {
+  margin-top: 4px;
+}
+
+.release-notes a {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.release-notes pre {
+  overflow-x: auto;
+}
