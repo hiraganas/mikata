@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Release を公開・編集したとき（release.yml）と、手で動かしたとき。main で動かすとデプロイもする
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -52,7 +54,7 @@ jobs:
   # main に入ったら、check が通ったあとで Cloudflare にデプロイする（https://mikata.hiraganas.workers.dev）
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Cloudflare の API トークンは、GitHub の Environment「production」の Secrets に置く。
@@ -92,6 +94,9 @@ jobs:
         env:
           # トップ画面の左下に出すビルド番号（apps/web/src/layout/BuildInfo.tsx）
           VITE_COMMIT_SHA: ${{ github.sha }}
+          # 更新したあとに出す変更内容を、GitHub の Release から読む（apps/web/vite.config.ts）
+          RELEASE_NOTES_REPO: ${{ github.repository }}
+          RELEASE_NOTES_TOKEN: ${{ github.token }}
         run: pnpm --filter @repo/web build
 
       - name: デプロイ

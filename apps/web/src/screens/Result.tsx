@@ -4,10 +4,12 @@ import {
   type PlayerId,
   type RoomState,
 } from "@repo/shared";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ApiError, sendCardToDm } from "../api";
 import { Avatar } from "../avatar/Avatar";
 import { cardFilename } from "../card/cardFilename";
+import type { CardSize } from "../card/cardLayout";
 import { exclaimersOf, personOf, toCardPhoto } from "../card/cardPhoto";
 import {
   renderAllCardsImage,
@@ -23,11 +25,12 @@ import { useHiddenMagnifiers } from "../photo/useHiddenMagnifiers";
 import type { Room } from "../room";
 import { CommentCard } from "./CommentCard";
 import { ReadyActions } from "./ReadyActions";
+import { SaveCardDialog } from "./SaveCardDialog";
 import { nextGameNote } from "./Watching";
 import "./Result.css";
 import { useResultChannelPost } from "./useResultChannelPost";
 
-/** 保存する画像。写真の番号（photos の何番目か）か、全部まとめた画像 */
+/** 保存する（Discord では DM に送る）画像。写真の番号（photos の何番目か）か、全部まとめた画像 */
 type SaveTarget = number | "all";
 
 /** 続けて切り替えたとき、前の切り替えのスクロールが終わっていないとみなす長さ（ms） */
@@ -48,10 +51,10 @@ type Props = {
  * カジュアルでは、みんなのコメントを「！」の多い順に並べ（サーバーが並べて送る）、一番多いものをオレンジの枠にする。
  * 下のボタンで、ホストが「ルームに戻る」（待機に戻る）か「もう一度」（同じ参加者・モードで投稿から）を選ぶ。
  * ほかの人はホストが選ぶのを待つ。「もう一度」を選んだら、みんなの「準備OK」がそろってから始まる（ReadyActions）。
- * 写真ごとのカードの、撮った人の名前の右の「保存」で、そのカードを視点カードの画像にして保存する。
+ * 写真ごとのカードの、撮った人の名前の右の「保存」で、大きさを選んで（SaveCardDialog）、そのカードを視点カードの画像にして保存する。
  * 上の「まとめて保存」で、全部のカードを並べた 1 枚の画像にして保存する（CLAUDE.md の「出てきた視点は、次に使える形で残す」）。
  * 目のボタンで隠した虫眼鏡は、画像にも描かない。
- * Discord の中では画像を端末に保存できないので、保存のボタンは出さない（代わりに、まとめた画像を VC のチャットに送る。useResultChannelPost）
+ * Discord の中では画像を端末に保存できないので、保存の代わりに、押した人の DM に送る（ほかに、まとめた画像を VC のチャットにも送る。useResultChannelPost）
  */
 export function Result({ room, roomState, connected, send }: Props) {
   const photos = roomState?.photos ?? [];
@@ -136,14 +139,25 @@ export function Result({ room, roomState, connected, send }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  // 作っている画像と、作れなかった画像
+  // 作っている（送っている）画像と、その結果。error は保存・送信できなかった理由で、できたら null
   const [saving, setSaving] = useState<SaveTarget | null>(null);
-  const [saveFailed, setSaveFailed] = useState<SaveTarget | null>(null);
+  const [saved, setSaved] = useState<{
+    target: SaveTarget;
+    error: string | null;
+  } | null>(null);
+  // 大きさを選ぶポップアップを開いている写真の番号
+  const [choosing, setChoosing] = useState<number | null>(null);
 
-  const save = async (target: SaveTarget) => {
+  /** 画像を端末に保存する。Discord の中では、自分の DM に送る */
+  const deliver = async (blob: Blob, filename: string) => {
+    if (IN_DISCORD) await sendCardToDm(room, blob);
+    else saveImage(blob, filename);
+  };
+
+  const save = async (target: SaveTarget, size: CardSize = "auto") => {
     if (saving !== null) return;
     setSaving(target);
-    setSaveFailed(null);
+    setSaved(null);
     const prompt = roomState?.prompt ?? null;
     const now = new Date();
     try {
@@ -151,21 +165,40 @@ export function Result({ room, roomState, connected, send }: Props) {
         const cards = await Promise.all(
           photos.map((p) => toCardPhoto(room, roomState, p, hidden)),
         );
-        saveImage(await renderAllCardsImage(cards, prompt), cardFilename(now));
+        await deliver(
+          await renderAllCardsImage(cards, prompt, now),
+          cardFilename(now),
+        );
       } else {
         const photo = photos[target];
         if (!photo) return;
         const card = await toCardPhoto(room, roomState, photo, hidden);
-        const blob = await renderCardImage(card, prompt);
-        saveImage(blob, cardFilename(now, target + 1));
+        const blob = await renderCardImage(card, prompt, now, size);
+        await deliver(blob, cardFilename(now, target + 1));
+        setChoosing(null);
       }
+      setSaved({ target, error: null });
     } catch (e) {
-      console.error("視点カードの画像を作れませんでした", e);
-      setSaveFailed(target);
+      console.error("視点カードの画像を保存・送信できませんでした", e);
+      setSaved({
+        target,
+        error: e instanceof ApiError ? e.message : SAVE_ERROR,
+      });
     } finally {
       setSaving(null);
     }
   };
+
+  const SaveIcon = IN_DISCORD ? Send : Download;
+  /** DM に送れたことのお知らせ。保存は、ブラウザがダウンロードしたことを出すので、出さない */
+  const sentNote = (target: SaveTarget) =>
+    IN_DISCORD &&
+    saved?.target === target &&
+    saved.error === null && (
+      <p className="hint result-sent" role="status">
+        DM に送信しました。
+      </p>
+    );
 
   const returnButton = (
     <button
@@ -222,25 +255,32 @@ export function Result({ room, roomState, connected, send }: Props) {
       <div className="result-content">
         <div className="result-head">
           <h1>出てきた視点</h1>
-          {!IN_DISCORD && photos.length > 1 && (
+          {photos.length > 1 && (
             <button
               type="button"
               className="btn ghost small result-save"
               disabled={saving !== null}
-              aria-label="全部の写真の視点カードを 1 枚の画像にして保存"
+              aria-label={`全部の写真の視点カードを 1 枚の画像にして${IN_DISCORD ? " DM に送信" : "保存"}`}
               onClick={() => void save("all")}
             >
-              <Download size={16} aria-hidden="true" />
-              {saving === "all" ? "作成中…" : "まとめて保存"}
+              <SaveIcon size={16} aria-hidden="true" />
+              {saving === "all"
+                ? IN_DISCORD
+                  ? "送信中…"
+                  : "作成中…"
+                : IN_DISCORD
+                  ? "まとめて DM に送信"
+                  : "まとめて保存"}
             </button>
           )}
         </div>
         <p className="lead">みんなのミカタをふりかえってみよう！</p>
-        {saveFailed === "all" && (
+        {saved?.target === "all" && saved.error && (
           <p className="error" role="alert">
-            {SAVE_ERROR}
+            {saved.error}
           </p>
         )}
+        {sentNote("all")}
         {roomState?.watching && (
           <p className="hint">観戦中です。{nextGameNote(roomState)}</p>
         )}
@@ -292,22 +332,26 @@ export function Result({ room, roomState, connected, send }: Props) {
                           ? "あなたの写真"
                           : `${author.name}さんの写真`}
                       </p>
-                      {!IN_DISCORD && (
-                        <button
-                          type="button"
-                          className="btn ghost small result-save"
-                          disabled={saving !== null}
-                          aria-label={`${i + 1} 枚目の写真の視点カードを画像にして保存`}
-                          onClick={() => void save(i)}
-                        >
-                          <Download size={16} aria-hidden="true" />
-                          {saving === i ? "作成中…" : "保存"}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn ghost small result-save"
+                        disabled={saving !== null}
+                        aria-haspopup="dialog"
+                        aria-label={`${i + 1} 枚目の写真の視点カードを画像にして${IN_DISCORD ? " DM に送信" : "保存"}`}
+                        onClick={() => {
+                          setSaved(null);
+                          setChoosing(i);
+                        }}
+                      >
+                        <SaveIcon size={16} aria-hidden="true" />
+                        {IN_DISCORD ? "DM に送信" : "保存"}
+                      </button>
                     </div>
-                    {saveFailed === i && (
+                    {sentNote(i)}
+                    {/* ポップアップを開いているあいだは、その中に出す */}
+                    {saved?.target === i && saved.error && choosing !== i && (
                       <p className="error" role="alert">
-                        {SAVE_ERROR}
+                        {saved.error}
                       </p>
                     )}
                     <p className="reason-box">
@@ -370,6 +414,15 @@ export function Result({ room, roomState, connected, send }: Props) {
           </>
         )}
       </div>
+      <SaveCardDialog
+        open={choosing !== null}
+        saving={saving !== null}
+        error={saved && saved.target === choosing ? saved.error : null}
+        onClose={() => setChoosing(null)}
+        onSave={(size) => {
+          if (choosing !== null) void save(choosing, size);
+        }}
+      />
       {/* いま何枚目を見ているか（PC だけ） */}
       {photos.length > 1 && (
         <div className="result-dots" aria-hidden="true">

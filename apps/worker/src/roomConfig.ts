@@ -38,6 +38,15 @@ export const DISCONNECT_LEAVE_DELAY_MS = 15 * 1000;
 // Discord Activity（apps/worker/CLAUDE.md の「Discord Activity」）
 
 /**
+ * 仮: 接続が切れた人が、まだアクティビティを開いているかを Discord に聞く時刻（接続が切れてからの時間）。
+ * 閉じてから Discord の一覧に反映されるまでに間があるかもしれないので、はじめのうちは何度か聞く
+ */
+export const DISCORD_LEAVE_CHECK_DELAYS_MS = [2_000, 5_000, 10_000];
+
+/** 仮: 上のあとも接続が切れたままで、アクティビティは開いているときに、聞き直す間隔（あとから閉じることがあるため） */
+export const DISCORD_LEAVE_CHECK_INTERVAL_MS = 30 * 1000;
+
+/**
  * 仮: Bot がサーバーに入っているかを、部屋ごとに確かめ直す間隔の下限。
  * 画面は「アプリを追加」を押したあと、しばらく確かめ直しを頼むので、Discord の API に送りすぎないようにする
  */
@@ -51,6 +60,9 @@ export const PHOTO_UPLOAD_LIMIT_PER_MINUTE = 20;
 
 /** 1 人が 1 分に、VC のチャットに送る画像を送れる回数（ふつうは 1 回の結果で 1 回だけ） */
 export const RESULT_IMAGES_LIMIT_PER_MINUTE = 3;
+
+/** 1 人が 1 分に、自分の DM に画像を送れる回数（8 枚を 1 枚ずつと、まとめた画像を続けて送っても足りる） */
+export const DM_IMAGES_LIMIT_PER_MINUTE = 12;
 
 /**
  * 1 人が WebSocket で、MESSAGE_WINDOW_MS のあいだに送れるメッセージの数。超えたら接続を閉じる。

@@ -1,0 +1,22 @@
+name: Release
+
+# Release を公開・編集したら、main をデプロイし直す。更新したあとに画面に出す変更内容は、Release の本文を
+# デプロイのビルドで埋め込んでいるため（apps/web/CLAUDE.md の「変更内容のお知らせ」）。
+# Release のイベントはタグの上で動き、main からしか使えない Environment「production」を使えないので、
+# ここではデプロイせず、main の ci.yml を動かす
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  actions: write
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: main の CI とデプロイを動かす
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main

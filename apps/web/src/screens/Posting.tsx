@@ -2,6 +2,7 @@ import {
   type ClientMessage,
   NO_PROMPT_TEXT,
   type PlayerId,
+  postsToDiscordChannel,
   REASON_MAX_LENGTH,
   ReasonTextSchema,
   type RoomState,
@@ -227,15 +228,13 @@ function PostingForm({
           <Lock size={14} aria-hidden="true" />
           書いたことは、共有まであなた以外には見えません
         </p>
-        {/* Discord の部屋で、ホストが「チャットに写真とコメントを残す」をオンにしていて、Bot がサーバーにいるとき */}
-        {roomState?.discord?.canPost &&
-          roomState.discord.postToChannel &&
-          roomState.discord.botInGuild !== false && (
-            <p className="hint with-icon">
-              <Send size={14} aria-hidden="true" />
-              ふりかえりに進んだら、写真とコメントは VC のチャットにも残ります
-            </p>
-          )}
+        {/* Discord の部屋で、ホストが「チャットに写真とコメントを残す」をオンにしていて、Bot が送れるとき */}
+        {roomState?.discord && postsToDiscordChannel(roomState.discord) && (
+          <p className="hint with-icon">
+            <Send size={14} aria-hidden="true" />
+            ふりかえりに進んだら、写真とコメントは VC のチャットにも残ります
+          </p>
+        )}
       </div>
     </Screen>
   );
@@ -259,12 +258,7 @@ function PostingHostWait({
         ホストが写真を投稿したら、その写真にみんなでコメントします。
       </p>
       <section className="card">
-        <PlayerProgress
-          players={roomState.players.filter((p) => p.isHost)}
-          me={me}
-          doneLabel="投稿済み"
-          workingLabel="考え中…"
-        />
+        <PlayerProgress roomState={roomState} me={me} />
       </section>
     </Screen>
   );
@@ -333,12 +327,7 @@ function PostingWait({
           </div>
         )}
         <section className="card wait-side">
-          <PlayerProgress
-            players={roomState.players}
-            me={room.playerId}
-            doneLabel="投稿済み"
-            workingLabel="考え中…"
-          />
+          <PlayerProgress roomState={roomState} me={room.playerId} />
         </section>
       </div>
     </Screen>

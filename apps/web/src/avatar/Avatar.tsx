@@ -1,5 +1,6 @@
 import { AVATAR_COUNT } from "@repo/shared";
 import { useState } from "react";
+import waitingArt from "../assets/avatar-waiting.webp";
 import a01 from "../assets/avatars/01.webp";
 import a02 from "../assets/avatars/02.webp";
 import a03 from "../assets/avatars/03.webp";
@@ -23,8 +24,8 @@ export function avatarArt(index: number): string {
 }
 
 type Props = {
-  /** アバターの番号（Player の avatar） */
-  index: number;
+  /** アバターの番号（Player の avatar）。null なら眠っている鳥の絵（待機画面の空いている枠と、観戦している人） */
+  index: number | null;
   /** Discord のアイコンの URL（Player の avatarUrl）。あればイラストの代わりに出す */
   url?: string | null;
   /** 大きさ（px）。ふだんは 28 */
@@ -45,7 +46,7 @@ export function Avatar({ index, url, size = 28, className }: Props) {
     .join(" ");
   return (
     <img
-      src={icon ?? avatarArt(index)}
+      src={icon ?? (index === null ? waitingArt : avatarArt(index))}
       alt=""
       aria-hidden="true"
       width={size}

@@ -1,0 +1,41 @@
+/* 「アプリの権限」のポップアップ（待機画面の Discord 設定から開く） */
+
+.bot-permissions-lead,
+.bot-permissions-note {
+  margin: 0;
+}
+
+.bot-permissions {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.bot-permission {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.bot-permission svg {
+  flex: none;
+}
+
+.bot-permission-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.bot-permission .granted {
+  color: var(--teal);
+}
+
+.bot-permission .denied {
+  color: var(--error);
+  font-weight: 700;
+}

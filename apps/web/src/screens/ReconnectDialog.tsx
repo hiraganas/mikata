@@ -11,9 +11,14 @@ import "../layout/Modal.css";
  * 開き直したときに、前に入っていた部屋（ブラウザに保存していた参加者の情報）。
  * 自動では戻らず、トップ画面で ReconnectDialog を出して、戻るか聞く。
  * もう戻れなければ（部屋の後片付けのあとや、接続が切れたままで退出したことになったあとなど）、聞かずに保存していた情報を消す。
- * 戻れるか確かめているあいだと、聞く部屋がないときは room が null
+ * 戻れるか確かめているあいだと、聞く部屋がないときは room が null。
+ * pending は、まだ確かめているか、聞いているあいだ true
  */
-export function useSavedRoom(): { room: Room | null; clear: () => void } {
+export function useSavedRoom(): {
+  room: Room | null;
+  pending: boolean;
+  clear: () => void;
+} {
   // Discord では保存しない（開くたびに、Discord のユーザーで同じ参加者に戻る）。
   // 利用規約・プライバシーポリシーの URL で開いたときは、文書を読みに来たので聞かない
   // （保存していた情報は消さないので、次にふつうに開いたときに聞く）
@@ -43,7 +48,11 @@ export function useSavedRoom(): { room: Room | null; clear: () => void } {
     };
   }, [saved, checked]);
 
-  return { room: checked ? saved : null, clear: () => setSaved(null) };
+  return {
+    room: checked ? saved : null,
+    pending: saved !== null,
+    clear: () => setSaved(null),
+  };
 }
 
 type Props = {

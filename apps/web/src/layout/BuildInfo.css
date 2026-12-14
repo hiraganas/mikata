@@ -1,4 +1,4 @@
-/* トップ画面の左下の、バージョンとビルド番号。じゃまにならないよう、画面の端に寄せて小さく出す */
+/* トップ画面（Discord では待機画面）の左下の、バージョンとビルド番号。じゃまにならないよう、画面の端に寄せて小さく出す */
 .build-info {
   position: fixed;
   left: calc(8px + var(--sail));
@@ -7,4 +7,11 @@
   color: var(--muted);
   font-size: 11px;
   line-height: 1;
+}
+
+/* Discord の待機画面では、スマホでは出さない（主なボタンが横いっぱいに広がっていて、重なるため） */
+@media (max-width: 759.98px) {
+  .screen-actions > .build-info {
+    display: none;
+  }
 }

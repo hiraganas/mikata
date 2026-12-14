@@ -40,8 +40,13 @@ const base: RoomData = {
   ],
   leftPlayers: [],
   watchers: [
-    { id: "w1", name: "観戦-そら", waiting: true },
-    { id: "w2", name: "観戦-りく", waiting: false },
+    {
+      id: "w1",
+      name: "観戦-そら",
+      avatarUrl: "https://cdn.discordapp.com/avatars/1/a.webp",
+      waiting: true,
+    },
+    { id: "w2", name: "観戦-りく", avatarUrl: null, waiting: false },
   ],
   connectedIds: new Set(["p1", "p3"]),
   step: 0,
@@ -88,6 +93,7 @@ const base: RoomData = {
   ],
   postingEditingIds: new Set(),
   commentingDoneIds: new Set(["p1"]),
+  commentingPhotos: new Map([["p2", "post-a"]]),
   readyIds: new Set(),
   awaitingNextGame: false,
   discord: null,
@@ -317,6 +323,42 @@ describe("roomStateFor: commenting", () => {
     const state = stateFor("p2", { phase: "commenting" });
     expect(state.players.map((p) => p.done)).toEqual([true, false, false]);
   });
+
+  const progress = (patch: Partial<RoomData>, viewer = "p1") =>
+    stateFor(viewer, { phase: "commenting", ...patch }).players.map(
+      (p) => p.commentingPhoto,
+    );
+
+  it("まだ書いている人が、自分の写真を除いて何枚目を書いているかを、全員に送る", () => {
+    const expected = [
+      // 書き終えた人
+      null,
+      { number: 2, total: 2 },
+      // まだ知らせが届いていない人は 1 枚目
+      { number: 1, total: 2 },
+    ];
+    // 観戦している人（w1）にも送る
+    for (const viewer of ["p1", "p2", "p3", "w1"]) {
+      expect(progress({}, viewer)).toEqual(expected);
+    }
+  });
+
+  it("写真を出さなかった人は、全員の写真の中で数える", () => {
+    const posts = base.posts.filter((p) => p.authorId !== "p2");
+    expect(progress({ posts })[1]).toEqual({ number: 2, total: 2 });
+  });
+
+  it("見ていた写真が消えたら、次の知らせが届くまで 1 枚目にする", () => {
+    const posts = base.posts.filter((p) => p.id !== "post-a");
+    expect(progress({ posts })[1]).toEqual({ number: 1, total: 1 });
+  });
+
+  it.each(["lobby", "posting", "reveal", "result"] as const)(
+    "%s では、何枚目かを送らない",
+    (phase) => {
+      expect(progress({ phase })).toEqual([null, null, null]);
+    },
+  );
 });
 
 describe("roomStateFor: アイデアハック（ホストの写真 1 枚だけ）", () => {
@@ -546,6 +588,16 @@ describe("roomStateFor: 観戦している人", () => {
     },
   );
 
+  it("posting と commenting でも、みんなが終えたかは送る", () => {
+    const done = (phase: Phase) =>
+      stateFor(watcher, {
+        phase,
+        postingEditingIds: new Set(["p3"]),
+      }).players.map((p) => p.done);
+    expect(done("posting")).toEqual([true, true, false]);
+    expect(done("commenting")).toEqual([true, false, false]);
+  });
+
   it("commenting: 撮った理由・コメントも送らない", () => {
     const json = jsonFor(watcher, { phase: "commenting" });
     for (const reason of reasons) expect(json).not.toContain(reason.text);
@@ -583,7 +635,12 @@ describe("roomStateFor: 観戦している人", () => {
 
 describe("roomStateFor: Discord の部屋", () => {
   it("Discord の部屋の設定を、そのまま送る。Web 版の部屋では null", () => {
-    const discord = { canPost: true, postToChannel: false, botInGuild: false };
+    const discord = {
+      canPost: true,
+      postToChannel: false,
+      botInGuild: false,
+      botPermissions: null,
+    };
     expect(stateFor("p2", { discord }).discord).toEqual(discord);
     expect(stateFor("p2", {}).discord).toBeNull();
   });
