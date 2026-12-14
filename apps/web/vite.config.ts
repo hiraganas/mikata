@@ -1,8 +1,53 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { APP_VERSION } from "./src/version.ts";
 
-export default defineConfig({
+/**
+ * いまのバージョンの GitHub の Release の本文を、GitHub が HTML にしたもの（src/releaseNotes.ts で使う）。
+ * 環境変数 RELEASE_NOTES_REPO（hiraganas/mikata など）があるときだけ読む（デプロイのビルド。.github/workflows/ci.yml）。
+ * Release がないときや読めないときは、空の文字列にして、ビルドは続ける（変更内容を出さないだけ）
+ */
+async function fetchReleaseHtml(mode: string): Promise<string> {
+  const env = loadEnv(mode, ".", "RELEASE_NOTES_");
+  const repo = env.RELEASE_NOTES_REPO;
+  if (!repo) return "";
+  const tag = `v${APP_VERSION}`;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/releases/tags/${tag}`,
+      {
+        headers: {
+          Accept: "application/vnd.github.html+json",
+          "User-Agent": "release-notes",
+          // リポジトリは公開なので、なくても読める。回数の制限をゆるめるために付ける
+          ...(env.RELEASE_NOTES_TOKEN && {
+            Authorization: `Bearer ${env.RELEASE_NOTES_TOKEN}`,
+          }),
+        },
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { body_html } = (await res.json()) as { body_html?: string };
+    // リンクは、遊んでいる画面を移らないよう、別のタブで開く
+    return (body_html ?? "").replaceAll(
+      "<a ",
+      '<a target="_blank" rel="noopener noreferrer" ',
+    );
+  } catch (e) {
+    console.warn(
+      `::warning::GitHub の Release ${tag} を読めなかったので、変更内容を出しません（${e}）`,
+    );
+    return "";
+  }
+}
+
+export default defineConfig(async ({ mode }) => ({
+  define: {
+    "import.meta.env.VITE_RELEASE_HTML": JSON.stringify(
+      await fetchReleaseHtml(mode),
+    ),
+  },
   plugins: [
     react(),
     // PWA（apps/web/CLAUDE.md の「PWA」）。Service Worker（sw.js）は、ビルドしたときだけ作る。
@@ -56,4 +101,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

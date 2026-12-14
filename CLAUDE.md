@@ -233,6 +233,17 @@ Discord のボイスチャンネル（VC）で、アクティビティとして�
 - Discord の中では使わない（Service Worker を登録しない）。
 - プッシュ通知・バックグラウンド同期・アプリストアへの登録はしない。
 
+### バージョンと変更内容のお知らせ（決定）
+
+最初の正式バージョンは v1.0。GitHub の Release（`v1.0` のように、先頭に `v` を付けたタグ）と、画面に出すバージョンをそろえる。リリースの手順は [docs/setup.md](docs/setup.md) の「新しいバージョンを出す」、作りは `apps/web/CLAUDE.md` の「変更内容のお知らせ」。
+
+- **新しいバージョンになって初めて開いたとき（「更新」を押したあとなど）に、変更内容をポップアップで出す。** 中身は、いまのバージョンの GitHub の Release の本文を、そのまま出す。画面用に別の文を書かない。**Release の本文は、使う人が読む文として書く。**
+- **Release の本文に載せるのは、機能の追加・変更と、使う人が困っていた不具合の修正。** 見た目の細かい直し（アイコンと文字の高さがずれていた、余白をそろえた など）は 1 つずつ書かず、あれば最後に「軽微な修正」と 1 行でまとめる。使う人に関係のない変更（文書・テスト・コードの整理など）は書かない。
+- **バージョンの数字が上がったときだけ出す。** ビルド番号だけが変わったときは、更新とみなさない。
+- 何回ぶんかまとめて上がっていても、出すのは最新のバージョンのものだけ。
+- 初めて使う人には出さない（更新ではないため）。一度出したら、もう出さない。
+- 出すのは、トップ画面（Discord では待機画面）だけ。遊んでいる途中には出さない。「再接続しますか？」や、ルームの URL での参加があるときは、そちらを先にする。
+
 ### 設定（決定）
 
 トップ画面の「設定」と、ヘッダーの右端の歯車（待機画面と、ゲーム中。ゲーム中は「メンバー」の右）から、同じポップアップを開く。設定はその人の端末だけのもので、ブラウザに保存し、サーバーにもほかの人の画面にも送らない。切り替えたら、すぐに反映する。作りは `apps/web/CLAUDE.md` の「設定」。
@@ -350,6 +361,7 @@ PR と `main` への push のたびに、GitHub Actions（`.github/workflows/ci.
 デプロイ:
 
 - `main` に入ると、CI が通ったあとで GitHub Actions が自動で Cloudflare にデプロイする（`ci.yml` の `deploy`）。手元からデプロイする必要はない。
+- GitHub の Release を公開・編集したときも、変更内容を画面に入れるために、`main` をデプロイし直す（`release.yml` が `main` の `ci.yml` を動かす）。
 - Cloudflare の API トークンなどの設定は、[docs/setup.md](docs/setup.md) の「自動デプロイ」にある。
 - 急ぎで手元からデプロイするときだけ、Cloudflare にログインして `pnpm deploy:worker` を使う（手順は [docs/setup.md](docs/setup.md)）。
 
@@ -364,7 +376,7 @@ packages/
   shared/     フロントとサーバーで共通の Zod スキーマと型。パッケージ名 @repo/shared
 tsconfig.base.json   各パッケージの tsconfig.json が継承する共通の設定
 biome.json           リント・フォーマット（Biome）の設定
-.github/workflows/   GitHub Actions（CI）の設定
+.github/workflows/   GitHub Actions の設定（CI とデプロイの ci.yml、Release を出したときにデプロイし直す release.yml）
 ```
 
 - `packages/shared` はビルドせず、TypeScript のソース（`src/index.ts`）をそのまま export している。使う側は `import { ... } from "@repo/shared"` で読み込む。

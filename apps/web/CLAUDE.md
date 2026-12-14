@@ -155,10 +155,20 @@
 
 ## バージョンとビルド番号（決定）
 
-- **トップ画面の左下に、`v0.9 (42ed455)` の形で、バージョンとビルド番号を出す**（`src/layout/BuildInfo.tsx`）。いま開いているのがどのコードか、確かめるため。Discord の中にはトップ画面がないので出ない。
-- **バージョンは、正式に公開するまで、ずっと 0.9 のままにする**（`BuildInfo.tsx` の `APP_VERSION`）。
-- **ビルド番号は、コミット番号の先頭 7 文字。** GitHub Actions のデプロイで、`VITE_COMMIT_SHA` として渡す（`.github/workflows/ci.yml`）。渡されていないとき（開発サーバー・手元からのデプロイ）は `v0.9 (dev)` と出す。
+- **トップ画面の左下に、`v1.0 (42ed455)` の形で、バージョンとビルド番号を出す**（`src/layout/BuildInfo.tsx`）。いま開いているのがどのコードか、確かめるため。Discord の中にはトップ画面がないので、待機画面の左下に、同じ位置・大きさで出す（Web 版の待機画面には出さない）。スマホの幅では、「はじめる」のボタンが横いっぱいに広がっていて重なるので、待機画面には出さない（`BuildInfo.css`）。
+- **バージョンは `src/version.ts` の `APP_VERSION` に、数字を点で区切って書く**（`1.0`・`1.1` など）。上げたら、同じ番号の GitHub の Release を作る（手順は `docs/setup.md` の「新しいバージョンを出す」）。
+- **ビルド番号は、コミット番号の先頭 7 文字。** GitHub Actions のデプロイで、`VITE_COMMIT_SHA` として渡す（`.github/workflows/ci.yml`）。渡されていないとき（開発サーバー・手元からのデプロイ）は `v1.0 (dev)` と出す。
 - 番号は JS の中に埋め込まれる。そのため、画面を変えていないデプロイでも JS の中身が変わり、PWA の「新しいバージョンがあります」が出る。
+
+## 変更内容のお知らせ（決定）
+
+決まりごとはルートの `CLAUDE.md` の「バージョンと変更内容のお知らせ」にある。出すかを決めるのは `src/releaseNotes.ts`、ポップアップは `src/layout/ReleaseNotesDialog.tsx`、出すタイミングは `App.tsx`。
+
+- **Release の本文は、デプロイのビルドで読んで、画面に埋め込む**（`vite.config.ts` の `fetchReleaseHtml`）。画面から GitHub の API を読まないのは、CSP と Discord の中では外のサイトを読めず、回数の制限もあるため。
+  - 読むのは、環境変数 `RELEASE_NOTES_REPO`（`ci.yml` で渡す）があるときだけ。開発サーバーと手元のビルドでは読まないので、ポップアップは出ない。手元で試すときは `RELEASE_NOTES_REPO=hiraganas/mikata pnpm --filter @repo/web build` とする。
+  - Markdown は、GitHub が安全な HTML に変えたもの（`body_html`）を使う。画像は CSP で止まるので、Release の本文に入れても画面には出ない。
+  - Release がないときや読めないときは、注意を出してビルドを続ける。このあいだはポップアップを出さず、見たことにもしないので、Release を公開してデプロイし直したあとに出る。
+- **最後に見たバージョンを、`localStorage` の `mikata:seen-version` に保存する。** 残っていなければ、`mikata:` で始まるほかの保存があれば 1.0 を使っていた人、なければ初めて使う人とみなす。
 
 ## 参加者の情報の保存（決定）
 
