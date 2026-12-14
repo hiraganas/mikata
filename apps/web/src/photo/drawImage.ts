@@ -1,4 +1,4 @@
-import type { CommentPoint } from "@repo/shared";
+import { type CommentPoint, PHOTO_MAX_LONG_SIDE } from "@repo/shared";
 import { avatarArt } from "../avatar/Avatar";
 import { discordCdnUrl } from "../discord";
 import {
@@ -199,6 +199,24 @@ export function magnifiersBounds(
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
+/**
+ * 虫眼鏡の絵が写真からはみ出しているときに、写真の上下左右に空ける余白の幅（photo と同じ単位）。
+ * いちばん大きくはみ出した向きの幅に、上下左右をそろえる（写真が片寄って見えないように）。はみ出していなければ 0
+ */
+export function magnifiersMargin(
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+): number {
+  const out = magnifiersBounds(loaded, photo);
+  return Math.max(
+    0,
+    photo.x - out.x,
+    photo.y - out.y,
+    out.x + out.w - (photo.x + photo.w),
+    out.y + out.h - (photo.y + photo.h),
+  );
+}
+
 /** 読み込んだ虫眼鏡を、写真の上に描く。photo は写真を描いた範囲 */
 export function drawLoadedMagnifiers(
   ctx: CanvasRenderingContext2D,
@@ -263,15 +281,31 @@ export async function composeMagnifierPhoto(
   photoUrl: string,
   marks: readonly MagnifierMark[],
 ): Promise<Blob> {
-  const photo = await loadImage(photoUrl);
-  const { canvas, ctx } = createCanvas(photo.naturalWidth, photo.naturalHeight);
-  ctx.drawImage(photo, 0, 0);
-  await drawMagnifiers(ctx, marks, {
-    x: 0,
-    y: 0,
-    w: canvas.width,
-    h: canvas.height,
-  });
+  const [photo, loaded] = await Promise.all([
+    loadImage(photoUrl),
+    loadMagnifiers(marks),
+  ]);
+  const w = photo.naturalWidth;
+  const h = photo.naturalHeight;
+  // 虫眼鏡の絵が写真からはみ出していれば、上下左右に同じ幅の余白を足して、絵が切れないようにする（視点カードと同じ）。
+  // サーバーは長い辺が PHOTO_MAX_LONG_SIDE までの画像しか受け付けないので、超えたら全体を縮める
+  const margin = magnifiersMargin(loaded, { x: 0, y: 0, w, h });
+  const k = Math.min(1, PHOTO_MAX_LONG_SIDE / (Math.max(w, h) + margin * 2));
+  const { canvas, ctx } = createCanvas(
+    Math.min(PHOTO_MAX_LONG_SIDE, (w + margin * 2) * k),
+    Math.min(PHOTO_MAX_LONG_SIDE, (h + margin * 2) * k),
+  );
+  if (margin > 0) {
+    // 余白は、画面の写真の枠と同じ色にする（高コントラストモードでも、ふつうの色のまま。視点カードと同じく :root から読む）
+    ctx.fillStyle =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--photo-bg")
+        .trim() || "#ebe7df";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const rect = { x: margin * k, y: margin * k, w: w * k, h: h * k };
+  ctx.drawImage(photo, rect.x, rect.y, rect.w, rect.h);
+  drawLoadedMagnifiers(ctx, loaded, rect);
   // 写真を送るときと同じ画質にする（大きさの上限 PHOTO_MAX_BYTES に収まるように）
   return canvasToJpeg(canvas, PHOTO_QUALITY);
 }

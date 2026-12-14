@@ -10,7 +10,7 @@ import {
   loadImage,
   loadMagnifiers,
   type MagnifierMark,
-  magnifiersBounds,
+  magnifiersMargin,
   type Rect,
 } from "../photo/drawImage";
 import { type CardSize, cardColumns, cardDateText } from "./cardLayout";
@@ -414,14 +414,7 @@ async function drawPhoto(
   // はみ出していれば写真を小さくし、写真のまわりに余白を空けて、枠の真ん中に置く。
   // 余白は、絵がいちばん大きくはみ出した向きの幅に合わせて、上下左右とも同じにする（写真が片寄って見えないように）。
   // 虫眼鏡の大きさは写真の大きさに合わせて変わるので、写真と一緒に同じ割合で小さくなる
-  const out = magnifiersBounds(loaded, { x: 0, y: 0, w, h });
-  const margin = Math.max(
-    0,
-    -out.x,
-    -out.y,
-    out.x + out.w - w,
-    out.y + out.h - h,
-  );
+  const margin = magnifiersMargin(loaded, { x: 0, y: 0, w, h });
   const bounds = {
     x: -margin,
     y: -margin,
