@@ -1,11 +1,11 @@
 import type { DiscordSDK } from "@discord/embedded-app-sdk";
 import {
+  DISCORD_ROOM_CAPACITY,
   DiscordConfigResponseSchema,
   DiscordTokenResponseSchema,
   discordBotInstallUrl,
   ErrorResponseSchema,
   JoinResponseSchema,
-  ROOM_CAPACITY,
   type RoomState,
 } from "@repo/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -233,7 +233,7 @@ export function discordCdnUrl(url: string): string {
 export type Presence = {
   /** 1 行目: モード */
   details: string;
-  /** 2 行目: いまの進み具合。うしろに Discord が Party の人数（「(3 of 6)」など）を付ける */
+  /** 2 行目: いまの進み具合。うしろに Discord が Party の人数（「(3 of 8)」など）を付ける */
   state: string;
   /** Party の人数: 参加者の数（観戦している人は数えない）と定員 */
   partySize: [number, number];
@@ -259,7 +259,7 @@ export function presenceOf(state: RoomState): Presence {
   return {
     details: MODE_INFO[state.mode].label,
     state: state.watching ? `観戦中 ・ ${progress}` : progress,
-    partySize: [state.players.length, ROOM_CAPACITY],
+    partySize: [state.players.length, DISCORD_ROOM_CAPACITY],
   };
 }
 

@@ -9,7 +9,7 @@ import a06 from "../assets/avatars/06.webp";
 import { discordCdnUrl } from "../discord";
 import "./Avatar.css";
 
-// 参加者のアバターのイラスト。番号はサーバーが参加したときに選ぶ（同じ部屋の中では重ならない）。
+// 参加者のアバターのイラスト。番号はサーバーが参加したときに選ぶ（Web 版では、同じ部屋の中で重ならない）。
 // 元の絵（2048px の PNG）を、絵のまわりで正方形に切り抜き、128px の WebP にしたもの
 const AVATARS: readonly string[] = [a01, a02, a03, a04, a05, a06];
 

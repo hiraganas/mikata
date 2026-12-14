@@ -248,15 +248,20 @@ export function pickAvatar(
 
 /**
  * Discord の部屋で、参加した人のアバターを選ぶ。Discord ではアイコンを読み込めないときだけイラストを出すので、
- * ホストも 01 に決めず、同じ部屋の人と重ならないよう、まだ使われていないものからランダムに選ぶ。
- * 全部使われていたら（定員と同じ数なので、ふつうは起きない）0。random はテストで差し替える
+ * ホストも 01 に決めず、同じ部屋の人となるべく重ならないよう、使っている人が一番少ないものからランダムに選ぶ
+ * （6 人目までは重ならない。定員はイラストの数より多いので、7 人目からは重なる）。random はテストで差し替える
  */
 export function pickDiscordAvatar(
   used: readonly number[],
   random = Math.random,
 ): number {
-  const free = freeAvatars(used);
-  return free[Math.floor(random() * free.length)] ?? 0;
+  const counts = Array.from(
+    { length: AVATAR_COUNT },
+    (_, i) => used.filter((u) => u === i).length,
+  );
+  const fewest = Math.min(...counts);
+  const candidates = counts.flatMap((n, i) => (n === fewest ? [i] : []));
+  return candidates[Math.floor(random() * candidates.length)] ?? 0;
 }
 
 /**

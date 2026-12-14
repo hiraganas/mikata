@@ -33,10 +33,10 @@
   }
 }
 
-/* PC・横向きのタブレットでは左右 6:4 に分ける */
+/* PC・横向きのタブレットでは左右 1:1 に分ける */
 @media (min-width: 900px) and (orientation: landscape) {
   .lobby {
-    grid-template-columns: 3fr 2fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     /* 左にモード、右にルーム ID と参加者を置く。ルーム ID の行は中身の高さにして、参加者をすぐ下に置く */
     grid-template-rows: auto 1fr;
     grid-template-areas: "mode room" "mode members";
@@ -402,7 +402,7 @@
   font-weight: 400;
 }
 
-/* 最大の人数ぶんの枠を、点線で区切って出す。スマホでは 2 列にして縦に収める */
+/* 最大の人数ぶんの枠を、点線で区切って出す。縦に長くならないよう、PC でもスマホでも 1 行に 2 人ずつ並べる */
 .members {
   list-style: none;
   margin: 0;
@@ -428,10 +428,6 @@
 }
 
 @media (min-width: 900px) and (orientation: landscape) {
-  .members {
-    grid-template-columns: 1fr;
-  }
-
   .member {
     height: 52px;
   }
@@ -441,9 +437,9 @@
     container: lobby-members / inline-size;
   }
 
-  /* PC で、10 文字の名前・「ホスト」・「あなた」・編集ボタンが全部入る幅があるときは、行の中身を大きくする。
+  /* PC で、10 文字の名前・ホストのアイコン・編集ボタンが全部入る幅があるときは、行の中身を大きくする。
      行の高さ（52px）は変えないので、枠の高さは変わらない。幅が足りないときは、名前が切れないよう小さいまま */
-  @container lobby-members (min-width: 400px) {
+  @container lobby-members (min-width: 560px) {
     .member {
       gap: 8px;
       font-size: 17px;
@@ -456,11 +452,6 @@
     .member .avatar {
       width: 36px;
       height: 36px;
-    }
-
-    .member .badge {
-      padding: 1px 8px;
-      font-size: 13px;
     }
 
     .member .badge svg {
@@ -483,10 +474,10 @@
 }
 
 /*
- * スマホの幅（参加者を 2 列に並べると 1 列が狭い）では、名前が隠れないように、
+ * スマホの幅と、左右に分ける PC・横向きのタブレット（どちらも、参加者を 2 列に並べると 1 列が狭い）では、名前が隠れないように、
  * バッジはアイコンだけにし（文字は読み上げ用に残す）、「あなた」は名前を太字にして表す
  */
-@media (max-width: 559px) {
+@media (max-width: 559px), (min-width: 900px) and (orientation: landscape) {
   /* ヘッダーの参加者の一覧（MembersButton）では文字も出すので、待機画面の一覧（.members）の中だけにする */
   .members .badge-label {
     position: absolute;

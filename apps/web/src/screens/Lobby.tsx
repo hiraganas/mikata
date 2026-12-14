@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROMPT_STYLE,
+  DISCORD_ROOM_CAPACITY,
   hasEnoughPlayers,
   MIN_PLAYERS,
   type Mode,
@@ -86,7 +87,7 @@ const modeImagePosition = (m: Mode, current: Mode) =>
   m === current ? "current" : m === shiftMode(current, 1) ? "next" : "prev";
 
 /**
- * 待機（lobby）。PC・横向きのタブレットでは左右 6:4 に分け、左にルーム ID とモード、右に参加者を出す。
+ * 待機（lobby）。PC・横向きのタブレットでは左右 1:1 に分け、左にルーム ID とモード、右に参加者を出す。
  * 縦向きのタブレットとスマホでは、ルーム ID → モード → 参加者の順に縦に並べる。
  * Discord の部屋では、ルーム ID の代わりに「VC のチャットに送る」の切り替えを出す（送れない場所では出さない）
  */
@@ -115,7 +116,8 @@ export function Lobby({
   const promptStyle = roomState?.promptStyle ?? "none";
   const members = hostFirst(roomState?.players ?? []);
   const isHost = members.some((m) => m.id === room.playerId && m.isHost);
-  const slots = Array.from({ length: ROOM_CAPACITY }, (_, i) => members[i]);
+  const capacity = discordRoom ? DISCORD_ROOM_CAPACITY : ROOM_CAPACITY;
+  const slots = Array.from({ length: capacity }, (_, i) => members[i]);
   const customPrompt = useCustomPromptDraft(
     roomState?.customPrompt ?? null,
     isHost,
@@ -358,7 +360,7 @@ export function Lobby({
             <span className="count" aria-live="polite">
               {/* 鳥のアバターに合わせて「羽」で数える。Discord では Discord のアイコンを出すので「人」のまま */}
               {connected
-                ? `${members.length} / ${ROOM_CAPACITY} ${discordRoom ? "人" : "羽"}`
+                ? `${members.length} / ${capacity} ${discordRoom ? "人" : "羽"}`
                 : "つないでいます…"}
             </span>
           </h2>
@@ -373,7 +375,7 @@ export function Lobby({
                 >
                   <Avatar index={m.avatar} url={m.avatarUrl} />
                   <span className="member-name">{m.name}</span>
-                  {/* スマホの幅では、バッジはアイコンだけにする（文字は読み上げ用に残す。Lobby.css） */}
+                  {/* スマホと PC の幅では、バッジはアイコンだけにする（文字は読み上げ用に残す。Lobby.css） */}
                   <PlayerBadges player={m} isMe={m.id === room.playerId} />
                   {/* 操作のボタンは、名前のすぐ右ではなく枠の右端に置く */}
                   {m.id === room.playerId ? (

@@ -1,4 +1,5 @@
 import {
+  DISCORD_ROOM_CAPACITY,
   type Phase,
   type Player,
   type PlayerId,
@@ -168,7 +169,10 @@ export function MembersButton({
             メンバー{" "}
             <span className="count">
               {/* 待機画面と同じく、Discord の外では「羽」で数える */}
-              {players.length} / {ROOM_CAPACITY} {IN_DISCORD ? "人" : "羽"}
+              {players.length} /{" "}
+              {IN_DISCORD
+                ? `${DISCORD_ROOM_CAPACITY} 人`
+                : `${ROOM_CAPACITY} 羽`}
             </span>
           </h2>
           {/* スマホのシートだけに出す（PC の吹き出しでは CSS で隠す） */}

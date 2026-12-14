@@ -367,7 +367,7 @@ export type ResultPostPhoto = {
  * 写真ごとに、写真・撮った人・本人のコメント・みんなのコメント（書いた人の名前付き）・お題を 1 つの Embed にし、
  * ひっくり返した順に並べて、1 つのメッセージにまとめる（チャットの通知が 1 回で済むように）。
  * 写真は photo-1.jpg, photo-2.jpg … として添付し、それぞれの Embed の画像にする。
- * 1 部屋は最大 6 人なので、Embed は 6 個まで（Discord の上限は、1 つのメッセージに 10 個）
+ * Discord の 1 部屋は最大 8 人（DISCORD_ROOM_CAPACITY）なので、Embed は 8 個まで（Discord の上限は、1 つのメッセージに 10 個）
  */
 export function buildResultMessage(
   photos: readonly ResultPostPhoto[],

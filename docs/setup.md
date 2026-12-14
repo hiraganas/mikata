@@ -126,6 +126,7 @@ API トークンの作成と登録は、人にやってもらう（Claude Code �
 Discord のボイスチャンネルで、アクティビティとして遊べるようにする設定。Discord Developer Portal（https://discord.com/developers/applications）で、アプリの画面を開いて行う。設定とトークンの扱いは、人にやってもらう（Claude Code はトークンを扱わない）。
 
 1. **Activities > Settings** で、アクティビティを有効にする。スマホでも遊べるよう、対応する端末に iOS・Android も入れ、スマホの向きは縦（Portrait）にする。
+   - Max Participants（最大人数）は `8` にする（`packages/shared` の `DISCORD_ROOM_CAPACITY` と同じ数）。一覧に出る人数の目安で、超えた人が開くのは止められない。9 人目からは、アプリが観戦する人として入れる。
 2. **Activities > URL Mappings** に、次の 2 つを入れる。
    - `/` → `mikata.hiraganas.workers.dev`（画面と API。Worker がそのまま返す）
    - `/discord-cdn` → `cdn.discordapp.com`（参加者のアイコン。アクティビティの中では、外のサイトから直接読み込めないため）

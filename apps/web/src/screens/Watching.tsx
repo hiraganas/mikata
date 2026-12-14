@@ -1,4 +1,4 @@
-import { ROOM_CAPACITY, type RoomState } from "@repo/shared";
+import { DISCORD_ROOM_CAPACITY, type RoomState } from "@repo/shared";
 import { Eye } from "lucide-react";
 import { Screen } from "../layout/Screen";
 import { PHASE_LABELS } from "../phases";
@@ -20,7 +20,7 @@ export function Watching({ roomState }: Props) {
         <Eye className="watching-icon" aria-hidden="true" />
         <h1>
           {full
-            ? `この部屋はいっぱいです（${ROOM_CAPACITY} 人まで）`
+            ? `この部屋はいっぱいです（${DISCORD_ROOM_CAPACITY} 人まで）`
             : `いまゲーム中です（${PHASE_LABELS[roomState.phase]}）`}
         </h1>
         <p className="lead">
