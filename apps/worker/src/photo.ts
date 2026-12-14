@@ -1,4 +1,5 @@
 import {
+  DISCORD_ROOM_CAPACITY,
   PHOTO_MAX_BYTES,
   PHOTO_MAX_LONG_SIDE,
   type Phase,
@@ -7,7 +8,6 @@ import {
   PostIdSchema,
   RESULT_SUMMARY_FIELD,
   RESULT_SUMMARY_MAX_BYTES,
-  ROOM_CAPACITY,
 } from "@repo/shared";
 import { roomPhotoPrefix } from "./cleanup";
 
@@ -96,10 +96,12 @@ export async function readBodyUpTo(
 
 /**
  * 結果の画像（写真に虫眼鏡を重ねたもの）をまとめて送るリクエストの、本文の大きさの上限。
- * 1 部屋の人数ぶんの写真と、まとめ画像と、multipart の区切りなどの分
+ * Discord の 1 部屋の人数ぶんの写真と、まとめ画像と、multipart の区切りなどの分
  */
 export const RESULT_IMAGES_MAX_BYTES =
-  PHOTO_MAX_BYTES * ROOM_CAPACITY + RESULT_SUMMARY_MAX_BYTES + 64 * 1024;
+  PHOTO_MAX_BYTES * DISCORD_ROOM_CAPACITY +
+  RESULT_SUMMARY_MAX_BYTES +
+  64 * 1024;
 
 /** 結果の画像 */
 export type ResultImages = {
@@ -137,7 +139,7 @@ export async function readResultImages(
     if (!postId.success || photos.has(postId.data)) return null;
     photos.set(postId.data, bytes);
   }
-  if (photos.size === 0 || photos.size > ROOM_CAPACITY) return null;
+  if (photos.size === 0 || photos.size > DISCORD_ROOM_CAPACITY) return null;
   return { photos, summary };
 }
 

@@ -1,11 +1,11 @@
 import {
+  DISCORD_ROOM_CAPACITY,
   PHOTO_MAX_BYTES,
   PHOTO_MAX_LONG_SIDE,
   type Phase,
   PhaseSchema,
   RESULT_SUMMARY_FIELD,
   RESULT_SUMMARY_MAX_BYTES,
-  ROOM_CAPACITY,
 } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -250,7 +250,7 @@ describe("readResultImages", () => {
   it("空か、1 部屋の人数より多ければ断る", async () => {
     expect(await readResultImages(new FormData())).toBeNull();
     const many = Array.from(
-      { length: ROOM_CAPACITY + 1 },
+      { length: DISCORD_ROOM_CAPACITY + 1 },
       (_, i): [string, Blob] => [`post-${i}`, jpeg()],
     );
     expect(await readResultImages(formOf(...many))).toBeNull();

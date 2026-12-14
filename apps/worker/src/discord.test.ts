@@ -1,10 +1,10 @@
 import {
   COMMENT_MAX_LENGTH,
+  DISCORD_ROOM_CAPACITY,
   PLAYER_NAME_MAX_LENGTH,
   PlayerNameSchema,
   PROMPT_MAX_LENGTH,
   REASON_MAX_LENGTH,
-  ROOM_CAPACITY,
 } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -228,14 +228,14 @@ describe("buildResultMessage", () => {
     const photo = {
       author: { name: long(PLAYER_NAME_MAX_LENGTH), avatarUrl: null },
       reason: long(REASON_MAX_LENGTH),
-      comments: Array.from({ length: ROOM_CAPACITY - 1 }, () => ({
+      comments: Array.from({ length: DISCORD_ROOM_CAPACITY - 1 }, () => ({
         authorName: long(PLAYER_NAME_MAX_LENGTH),
         text: long(COMMENT_MAX_LENGTH),
         pointed: true,
       })),
     };
     const { payload } = buildResultMessage(
-      Array.from({ length: ROOM_CAPACITY }, () => photo),
+      Array.from({ length: DISCORD_ROOM_CAPACITY }, () => photo),
       long(PROMPT_MAX_LENGTH),
     );
     expect(payload.embeds.length).toBeLessThanOrEqual(10);

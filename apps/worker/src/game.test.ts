@@ -1,4 +1,10 @@
-import { MODE_PROMPTS, PHASE_INTRO_MS, PROMPT_INTRO_MS } from "@repo/shared";
+import {
+  AVATAR_COUNT,
+  DISCORD_ROOM_CAPACITY,
+  MODE_PROMPTS,
+  PHASE_INTRO_MS,
+  PROMPT_INTRO_MS,
+} from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import {
   abortsAfterPosterLeaves,
@@ -335,8 +341,21 @@ describe("pickDiscordAvatar", () => {
     expect([...used].sort()).toEqual([0, 1, 2, 3, 4, 5]);
   });
 
-  it("全部使われていたら 0 にする", () => {
-    expect(pickDiscordAvatar([0, 1, 2, 3, 4, 5])).toBe(0);
+  it("全部使われていたら、使っている人が一番少ない番号から選ぶ", () => {
+    expect(pickDiscordAvatar([0, 1, 2, 3, 4, 5], () => 0.99)).toBe(5);
+    // 2 人いるのは 0・5。乱数が 0 なら、1 人だけの番号の最初
+    expect(pickDiscordAvatar([0, 1, 2, 3, 4, 5, 5, 0], () => 0)).toBe(1);
+  });
+
+  it("最大の人数まで入っても、同じ番号は 2 人まで", () => {
+    const used: number[] = [];
+    for (let i = 0; i < DISCORD_ROOM_CAPACITY; i++) {
+      used.push(pickDiscordAvatar(used));
+    }
+    for (const avatar of used) {
+      expect(avatar).toBeLessThan(AVATAR_COUNT);
+      expect(used.filter((u) => u === avatar).length).toBeLessThanOrEqual(2);
+    }
   });
 });
 

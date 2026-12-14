@@ -9,6 +9,7 @@ import {
   type CommentPoint,
   DEFAULT_MAGNIFIER_SIZE,
   DEFAULT_PROMPT_STYLE,
+  DISCORD_ROOM_CAPACITY,
   hasEnoughPlayers,
   type JoinResponse,
   MagnifierSizeSchema,
@@ -618,7 +619,7 @@ export class Room extends DurableObject<Env> {
     const id = crypto.randomUUID();
     const token = randomToken();
     const players = this.readPlayers();
-    if (room?.phase === "lobby" && players.length < ROOM_CAPACITY) {
+    if (room?.phase === "lobby" && players.length < DISCORD_ROOM_CAPACITY) {
       this.ctx.storage.sql.exec(
         `INSERT INTO players (id, token, name, is_host, avatar, discord_user_id, avatar_url, away_since)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1044,7 +1045,7 @@ export class Room extends DurableObject<Env> {
         continue;
       }
       const players = this.readPlayers();
-      if (players.length >= ROOM_CAPACITY) continue;
+      if (players.length >= DISCORD_ROOM_CAPACITY) continue;
       this.ctx.storage.sql.exec(
         `INSERT INTO players (id, token, name, is_host, avatar, discord_user_id, avatar_url)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,

@@ -31,8 +31,14 @@ export const RoomResponseSchema = z.object({ roomId: AnyRoomIdSchema });
 
 export type RoomResponse = z.infer<typeof RoomResponseSchema>;
 
-/** 1 部屋に入れる人数の上限（ホストを含む） */
+/** Web 版の 1 部屋に入れる人数の上限（ホストを含む）。Discord の部屋は DISCORD_ROOM_CAPACITY */
 export const ROOM_CAPACITY = 6;
+
+/**
+ * Discord の 1 部屋に入れる人数の上限（ホストを含む。観戦している人は数えない）。
+ * VC のチャットには写真ごとの Embed を 1 つのメッセージで送るので、Discord の上限（10 個）を超えないようにする
+ */
+export const DISCORD_ROOM_CAPACITY = 8;
 
 /**
  * ゲームを始められる人数の下限（ホストを含む）。1 人ではコメントする写真がなく、ゲームにならないため。
@@ -46,9 +52,10 @@ export const hasEnoughPlayers = (playerCount: number): boolean =>
 
 /**
  * アバターのイラストの数（apps/web/src/assets/avatars の 01〜06）。
- * 同じ部屋で重ならないよう、参加したときにサーバーが空いているものを選ぶので、定員と同じ数にしておく
+ * Web 版では、同じ部屋で重ならないよう、参加したときにサーバーが空いているものを選ぶので、ROOM_CAPACITY 以上にしておく。
+ * Discord の部屋は定員のほうが多いので、7 人目からは重なる（ふだんは Discord のアイコンを出す）
  */
-export const AVATAR_COUNT = ROOM_CAPACITY;
+export const AVATAR_COUNT = 6;
 
 // ---- 入力された文の下ごしらえ ----
 
@@ -344,7 +351,7 @@ export const PlayerSchema = z.object({
   id: PlayerIdSchema,
   name: z.string(),
   isHost: z.boolean(),
-  /** アバターのイラストの番号（0 から AVATAR_COUNT - 1）。同じ部屋の中では重ならない */
+  /** アバターのイラストの番号（0 から AVATAR_COUNT - 1）。Web 版では、同じ部屋の中で重ならない */
   avatar: z
     .number()
     .int()
@@ -407,7 +414,7 @@ export const PHOTO_MAX_LONG_SIDE = 1600;
 export const RESULT_SUMMARY_FIELD = "summary";
 
 /**
- * まとめ画像の大きさの上限（バイト）。6 枚ぶんを並べても 2〜3MB ほどなので、余裕を持たせた値。
+ * まとめ画像の大きさの上限（バイト）。8 枚ぶんを並べても 3〜4MB ほどなので、余裕を持たせた値。
  * Discord に Bot が添付できる大きさ（10MB）より小さくする
  */
 export const RESULT_SUMMARY_MAX_BYTES = 5 * 1024 * 1024;
