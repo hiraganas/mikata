@@ -434,6 +434,7 @@ app.post("/api/discord/rooms", async (c) => {
     );
     const joined = await roomObject(c.env, objectId).joinDiscord(roomId, {
       discordUserId: user.id,
+      instanceId: body.data.instanceId,
       name: playerNameOf(user, member),
       avatarUrl: avatarUrlOf(user, member, guildId),
       channelId: instance.location.channel_id,
