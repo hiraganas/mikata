@@ -221,7 +221,7 @@
   - 動かせる範囲は、枠（見えているところ）と、中身（写真の箱に、下の余白や虫眼鏡の絵を足した範囲）で決める（`photoZoom.ts` の `clampZoom`）。中身が枠より小さい向きでは真ん中に置き、大きい向きでは、中身の外が枠の中に見えないようにする。
   - 「一部分」で拡大しているとき（`onPick`）は、`src/photo/magnifierArt.ts` の `MAGNIFIER_ZOOM_REACH`（大の虫眼鏡の `tipToLens` のうち、2 つの絵で大きいほう。虫眼鏡の大きさでは変えない）のぶんだけ、中身を広げる（ずれの向きの反対側）。虫眼鏡と同じく写真の大きさで換算し、拡大した倍率も掛ける。下には、柄の先を下の端ぴったりに合わせなくても置けるよう、さらに画面の 50px（`usePhotoZoom.ts` の `PICK_BOTTOM_MARGIN`）を足す。
   - 共有とふりかえりの写真（`fitMagnifiers`）では、虫眼鏡の絵（`.magnifier` と、柄の先の Discord のアイコン）が写真からはみ出したところまで中身に入れ、拡大していないときは、中身が全部枠に収まる倍率（`photoZoom.ts` の `baseScale`）で出す。描くたびに `useLayoutEffect` で測り直し（画面に出る前に直すので、ちらつかない）、変わっていればゆっくり合わせる（はじめて出すときは、動かさずにそのまま出す）。虫眼鏡の絵の範囲は、拡大のあいだ transform で箱が動いていても測れるよう、`getBoundingClientRect` ではなく、`offsetLeft` などと虫眼鏡の自分の translate から出す（`layoutExtent`）。
-  - 拡大しない枠（ボタンが入らない小さい枠）は、`zoomable={false}` を渡す。
+  - 小さく出している写真は、`expandable` を渡す。写真を押したら、`src/photo/PhotoViewer.tsx` で画面いっぱいに出す（`<dialog>` を `body` の直下に `createPortal` で出す。小さい枠の CSS が効かないように）。小さい枠のままでは拡大しない。
 
 ## 視点カード（決定）
 

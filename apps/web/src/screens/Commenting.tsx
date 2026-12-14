@@ -370,7 +370,7 @@ function CommentingWait({
                     postId={photo.id}
                     alt={`${i + 1} 枚目の写真`}
                     className="thumb"
-                    zoomable={false}
+                    expandable
                   >
                     {mine?.point && (
                       <Magnifier

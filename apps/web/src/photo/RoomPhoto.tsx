@@ -1,5 +1,5 @@
 import type { CommentPoint, PostId } from "@repo/shared";
-import { ImageOff, ZoomIn, ZoomOut } from "lucide-react";
+import { Expand, ImageOff, ZoomIn, ZoomOut } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -10,6 +10,7 @@ import {
 import { fetchPhoto } from "../api";
 import type { Room } from "../room";
 import { MAGNIFIER_BASE_SIZE, MAGNIFIER_ZOOM_REACH } from "./magnifierArt";
+import { PhotoViewer } from "./PhotoViewer";
 import { ZOOM_MAX } from "./photoZoom";
 import { usePhotoZoom } from "./usePhotoZoom";
 import "./RoomPhoto.css";
@@ -70,13 +71,16 @@ type Props = {
   pickOffset?: { x: number; y: number };
   /** 写真を押せるときの、読み上げ用の説明 */
   pickLabel?: string;
-  /** false なら、拡大できないようにする（＋・−のボタンが入らない、小さい枠） */
-  zoomable?: boolean;
   /**
    * true なら、写真からはみ出した虫眼鏡の絵（鳥の絵・柄）まで、拡大していないときに全部が枠に収まるようにする
    * （必要なら写真を少し小さくする）。拡大しても、虫眼鏡の絵の端より外には動かさない（共有の写真）
    */
   fitMagnifiers?: boolean;
+  /**
+   * true なら、写真を押したら、画面いっぱいに出す（PhotoViewer）。小さく出している写真（待ち画面など）で使う。
+   * 小さい枠のままでは拡大しない（画面いっぱいに出したほうで拡大する）
+   */
+  expandable?: boolean;
 };
 
 /** 押した場所を、写真の幅・高さに対する割合にする（小数 4 桁まで） */
@@ -121,10 +125,11 @@ export function RoomPhoto({
   pickOffset = NO_OFFSET,
   pickLabel,
   pickedPoint = null,
-  zoomable = true,
   fitMagnifiers = false,
+  expandable = false,
 }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const pickRef = useRef<HTMLButtonElement>(null);
@@ -151,7 +156,7 @@ export function RoomPhoto({
   // 前の写真の読み込みの結果は使わない
   const current = loaded?.postId === postId ? loaded : null;
   const ratio = aspect?.postId === postId ? aspect.ratio : null;
-  const canZoom = zoomable && !!current && "url" in current;
+  const canZoom = !expandable && !!current && "url" in current;
   const {
     zoom,
     scale,
@@ -313,6 +318,31 @@ export function RoomPhoto({
             <ZoomIn size={18} aria-hidden="true" />
           </button>
         </div>
+      )}
+      {expandable && current && "url" in current && (
+        <>
+          {/* 写真全体を覆う透明なボタン。押したら、画面いっぱいに出す */}
+          <button
+            type="button"
+            className="room-photo-expand"
+            aria-label="写真を画面いっぱいに出す"
+            title="大きく見る"
+            onClick={() => setExpanded(true)}
+          >
+            <span className="room-photo-expand-icon">
+              <Expand size={14} aria-hidden="true" />
+            </span>
+          </button>
+          <PhotoViewer
+            open={expanded}
+            onClose={() => setExpanded(false)}
+            room={room}
+            postId={postId}
+            alt={alt}
+          >
+            {children}
+          </PhotoViewer>
+        </>
       )}
     </div>
   );
