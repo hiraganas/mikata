@@ -1,0 +1,19 @@
+/* トグルで選ぶ設定 1 つ分（名前・説明・トグル） */
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 名前と説明。トグルに押されても縮むようにする */
+.setting-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-label {
+  font-size: 14px;
+  font-weight: 700;
+}

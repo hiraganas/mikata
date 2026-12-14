@@ -24,6 +24,7 @@ import {
   PlayerNameSchema,
   PROMPT_INTRO_MS,
   PROMPT_MAX_LENGTH,
+  postsToDiscordChannel,
   REACTION_LIMIT_PER_SECOND,
   REASON_MAX_LENGTH,
   ReasonTextSchema,
@@ -398,6 +399,47 @@ describe("discordBotInstallUrl", () => {
 
   it("権限は、チャンネルを見る・メッセージを送信・埋め込みリンク・ファイルを添付", () => {
     expect(DISCORD_BOT_PERMISSIONS).toBe(1024 + 2048 + 16384 + 32768);
+  });
+});
+
+describe("postsToDiscordChannel", () => {
+  const permissions = {
+    viewChannel: true,
+    connect: true,
+    sendMessages: true,
+    embedLinks: true,
+    attachFiles: true,
+  };
+  const discord = {
+    canPost: true,
+    postToChannel: true,
+    botInGuild: true,
+    botPermissions: permissions,
+  };
+
+  it("オンで、Bot がいて、権限がそろっていれば送る", () => {
+    expect(postsToDiscordChannel(discord)).toBe(true);
+  });
+
+  it("確かめられていないだけなら送る", () => {
+    expect(
+      postsToDiscordChannel({
+        ...discord,
+        botInGuild: null,
+        botPermissions: null,
+      }),
+    ).toBe(true);
+  });
+
+  it("送れないと分かっているか、オフなら送らない", () => {
+    for (const change of [
+      { canPost: false },
+      { postToChannel: false },
+      { botInGuild: false },
+      { botPermissions: { ...permissions, attachFiles: false } },
+    ]) {
+      expect(postsToDiscordChannel({ ...discord, ...change })).toBe(false);
+    }
   });
 });
 
