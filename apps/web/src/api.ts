@@ -159,6 +159,26 @@ export async function postResultImages(
   }
 }
 
+/** 視点カードの画像を、自分の Discord の DM に送る（Discord の部屋の、ふりかえりのあいだだけ） */
+export async function sendCardToDm(room: Room, image: Blob): Promise<void> {
+  const res = await request(`/api/rooms/${room.roomId}/dm-image`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${room.token}`,
+      "Content-Type": "image/jpeg",
+    },
+    body: image,
+  });
+  if (!res.ok) {
+    const message = await serverMessage(res);
+    throw new ApiError(
+      message
+        ? `${message}。`
+        : "DM に送れませんでした。もう一度試してください。",
+    );
+  }
+}
+
 /**
  * 前に入っていた部屋に戻れるか確かめる。部屋がなくなっていたり、待機・ふりかえりで接続が切れたままになって
  * 退出したことになっていたりしたら false

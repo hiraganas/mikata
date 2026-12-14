@@ -14,11 +14,29 @@ import {
   buildResultMessage,
   buildSummaryMessage,
   discordConfig,
+  dmRefusalOf,
   escapeMarkdown,
   playerNameOf,
 } from "./discord";
 
 const HASH = "0123456789abcdef0123456789abcdef";
+
+describe("dmRefusalOf", () => {
+  it("同じサーバーに Bot がいなければ noGuild", () => {
+    expect(dmRefusalOf(50278, null)).toBe("noGuild");
+    expect(dmRefusalOf(50007, false)).toBe("noGuild");
+  });
+
+  it("Bot がいるのに送れなければ、その人が DM を受け取らない", () => {
+    expect(dmRefusalOf(50007, true)).toBe("refused");
+    expect(dmRefusalOf(50007, null)).toBe("refused");
+  });
+
+  it("ほかの失敗は、権限のせいにしない", () => {
+    expect(dmRefusalOf(null, false)).toBeNull();
+    expect(dmRefusalOf(40003, true)).toBeNull();
+  });
+});
 
 describe("discordConfig", () => {
   const full = {

@@ -44,6 +44,8 @@ export class DiscordApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Discord のエラーの番号（JSON の code）。読めなければ null */
+    readonly code: number | null = null,
   ) {
     super(message);
   }
@@ -236,7 +238,7 @@ export async function postChannelMessage(
   config: DiscordConfig,
   channelId: string,
   payload: DiscordMessagePayload,
-  photos: readonly { bytes: ArrayBuffer; filename: string }[],
+  photos: readonly { bytes: ArrayBuffer | Uint8Array; filename: string }[],
 ): Promise<void> {
   const form = new FormData();
   form.append("payload_json", JSON.stringify(payload));
@@ -255,12 +257,63 @@ export async function postChannelMessage(
     },
     body: form,
   });
-  if (!res.ok) {
-    throw new DiscordApiError(
-      `チャンネルに送れませんでした: ${await res.text().catch(() => "")}`,
-      res.status,
-    );
+  if (!res.ok) throw await botApiError(res, "チャンネルに送れませんでした");
+}
+
+const ErrorBodySchema = z.object({ code: z.number() });
+
+/** Bot として呼んだ API の、失敗した答えをエラーにする */
+async function botApiError(
+  res: Response,
+  message: string,
+): Promise<DiscordApiError> {
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // JSON でなければ、番号は分からない
   }
+  return new DiscordApiError(
+    `${message}: ${text}`,
+    res.status,
+    ErrorBodySchema.safeParse(body).data?.code ?? null,
+  );
+}
+
+/** Bot とユーザーの DM のチャンネルを開き、ID を返す（もうあれば、同じものが返る） */
+export async function openDmChannel(
+  config: DiscordConfig,
+  userId: string,
+): Promise<string> {
+  const res = await fetch(`${DISCORD_API}/users/@me/channels`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bot ${config.botToken}`,
+      "User-Agent": BOT_USER_AGENT,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ recipient_id: userId }),
+  });
+  if (!res.ok) throw await botApiError(res, "DM を開けませんでした");
+  return (await readJson(res, z.object({ id: SnowflakeSchema }))).id;
+}
+
+/**
+ * DM を送れなかったのが権限のためなら、その理由。ほかの失敗（Discord の不調など）は null。
+ * - noGuild: 同じサーバーに Bot がいない（Bot は、同じサーバーにいる人にしか DM を送れない）
+ * - refused: その人が、サーバーのメンバーからの DM を受け取らない設定にしているか、Bot をブロックしている
+ */
+export type DmRefusal = "noGuild" | "refused";
+
+/** 50278: 同じサーバーにいない。50007: この人には送れない（同じサーバーにいないときにも返ることがある） */
+export function dmRefusalOf(
+  code: number | null,
+  botInGuild: boolean | null,
+): DmRefusal | null {
+  if (code === 50278) return "noGuild";
+  if (code === 50007) return botInGuild === false ? "noGuild" : "refused";
+  return null;
 }
 
 // ---- 名前とアイコン ----
@@ -409,8 +462,23 @@ export function buildResultMessage(
   };
 }
 
-/** まとめ画像の添付ファイルの名前。端末に保存したときの名前にもなる */
+/** まとめ画像・DM に送る画像の添付ファイルの名前。端末に保存したときの名前にもなる */
 const SUMMARY_FILENAME = "mikata.jpg";
+
+/** 視点カードの画像を、本人の DM に送るメッセージ。画像だけを添付する */
+export function buildDmImageMessage(): {
+  payload: DiscordMessagePayload;
+  filename: string;
+} {
+  return {
+    filename: SUMMARY_FILENAME,
+    payload: {
+      embeds: [],
+      attachments: [{ id: 0, filename: SUMMARY_FILENAME }],
+      allowed_mentions: { parse: [] },
+    },
+  };
+}
 
 /**
  * 結果のメッセージ（buildResultMessage）のあとに送る、まとめ画像だけのメッセージ。
