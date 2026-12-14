@@ -11,6 +11,8 @@ import {
   DEFAULT_MAGNIFIER_SIZE,
   DEFAULT_PROMPT_STYLE,
   DISCORD_ROOM_CAPACITY,
+  type DiscordBotPermissions,
+  DiscordBotPermissionsSchema,
   hasEnoughPlayers,
   type JoinResponse,
   MagnifierSizeSchema,
@@ -21,6 +23,7 @@ import {
   type PlayerName,
   type PostId,
   type PromptStyle,
+  postsToDiscordChannel,
   type ReactionKind,
   ROOM_CAPACITY,
   type RoomId,
@@ -39,6 +42,7 @@ import {
   discordConfig,
   fetchActivityInstance,
   fetchBotInGuild,
+  fetchBotPermissions,
   type ResultPostPhoto,
 } from "./discord";
 import {
@@ -131,6 +135,8 @@ type DiscordRoomInfo = {
   postToChannel: boolean;
   /** Bot がサーバーに入っているか。まだ確かめていない・確かめられなかったときは null */
   botInGuild: boolean | null;
+  /** Bot の、アクティビティを開いたチャンネルでの権限。サーバーに入っていない・まだ確かめていないときは null */
+  botPermissions: DiscordBotPermissions | null;
 };
 
 export type LeaveResult = "ok" | "invalid";
@@ -282,6 +288,7 @@ type RoomRow = {
   discord_can_post: number;
   channel_post: number;
   discord_bot_in_guild: number | null;
+  discord_bot_permissions: string | null;
   result_posted: number;
   awaiting_next_game: number;
   next_prompt: string | null;
@@ -423,6 +430,8 @@ export class Room extends DurableObject<Env> {
       // （1・0。まだ確かめていない・確かめられなかったときは NULL）
       addColumnIfMissing(sql, "room", "discord_guild_id", "TEXT");
       addColumnIfMissing(sql, "room", "discord_bot_in_guild", "INTEGER");
+      // Bot の、アクティビティを開いたチャンネルでの権限（DiscordBotPermissions の JSON）
+      addColumnIfMissing(sql, "room", "discord_bot_permissions", "TEXT");
       // いまの結果を VC のチャットに送ったか（1・0）。同じ結果を 2 回送らないため
       addColumnIfMissing(
         sql,
@@ -647,8 +656,8 @@ export class Room extends DurableObject<Env> {
         input.instanceId,
       );
     }
-    // 人が入るたびに、Bot がサーバーに入っているかを確かめ直す（入るのは待たない）
-    this.ctx.waitUntil(this.refreshBotInGuild());
+    // 人が入るたびに、Bot がサーバーに入っているかと、権限を確かめ直す（入るのは待たない）
+    this.ctx.waitUntil(this.refreshBot());
     const room = this.readRoom();
     const player = this.ctx.storage.sql
       .exec<{ id: string; token: string }>(
@@ -1073,10 +1082,8 @@ export class Room extends DurableObject<Env> {
       room?.phase !== "result" ||
       room.resultPosted ||
       !player.isHost ||
-      !discord?.canPost ||
-      !discord.postToChannel ||
-      // Bot がサーバーにいないと分かっているときは送らない（送っても失敗する）
-      discord.botInGuild === false
+      !discord ||
+      !postsToDiscordChannel(discord)
     ) {
       return { ok: false, reason: "closed" };
     }
@@ -1295,10 +1302,16 @@ export class Room extends DurableObject<Env> {
       await this.switchWatching(ws, parsed.type);
       return;
     }
+    // Bot の確かめ直しは、画面が自動で送る（ウィンドウに戻ってきたときなど）。観戦している人も送れ、エラーは返さない
+    // （何もしていないのにエラーが出ないように）。待機中でないときと、短い間に何度も頼まれたときは、確かめずに終わる
+    if (parsed.type === "checkDiscordBot") {
+      await this.refreshBot();
+      return;
+    }
     // hello のあとのメッセージは、送った参加者が決まっている
     const sender = this.senderOf(ws);
     if (!sender) {
-      // 観戦している人は、見るだけで、何も送れない
+      // 観戦している人は、上のもののほかは、見るだけで何も送れない
       send(ws, { type: "error", error: "観戦しているあいだはできません" });
       return;
     }
@@ -1316,7 +1329,6 @@ export class Room extends DurableObject<Env> {
       case "setPromptStyle":
       case "setCustomPrompt":
       case "setChannelPost":
-      case "checkDiscordBot":
         await this.lobbyAction(ws, sender, parsed);
         return;
       case "start":
@@ -1345,6 +1357,9 @@ export class Room extends DurableObject<Env> {
         return;
       case "ready":
         await this.ready(ws, sender, parsed.step);
+        return;
+      case "unready":
+        await this.unready(ws, sender, parsed.step);
         return;
       case "reaction":
         this.reaction(sender, parsed.kind);
@@ -1631,6 +1646,24 @@ export class Room extends DurableObject<Env> {
     for (const key of photoKeys ?? []) await this.deletePhotoObject(key);
   }
 
+  /**
+   * 「準備OK」の取り消し。step は ready と同じで、いまの step と違えば（押すのと同時に次に進んだ）何もしない。
+   * 全員そろったら、押したときにすぐ次に進んでいるので、そろったあとに取り消されることはない
+   */
+  private async unready(ws: WebSocket, sender: PlayerRow, step: number) {
+    const room = this.readRoom();
+    if (!room || step !== room.step) return;
+    if (!isAwaitingReady(room)) {
+      send(ws, { type: "error", error: "いまは「準備OK」を取り消せません" });
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "DELETE FROM ready WHERE player_id = ?",
+      sender.id,
+    );
+    await this.commit();
+  }
+
   private markReady(playerId: PlayerId) {
     this.ctx.storage.sql.exec(
       "INSERT OR IGNORE INTO ready (player_id) VALUES (?)",
@@ -1780,11 +1813,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Bot（このアプリ）がサーバーに入っているかを Discord に確かめ、変わっていたら全員に送る。
+   * Bot（このアプリ）がサーバーに入っているかと、アクティビティを開いたチャンネルでの権限を Discord に確かめ、変わっていたら全員に送る。
    * VC のチャットに送れる部屋で、待機中だけ確かめる。短い間に何度も呼ばれたら、確かめずに終わる。
    * 確かめられなかったとき（Discord の不調など）は、前の結果のままにする
    */
-  private async refreshBotInGuild() {
+  private async refreshBot() {
     const room = this.readRoom();
     if (!room?.discord?.canPost || !room.discord.guildId) return;
     if (room.phase !== "lobby") return;
@@ -1794,11 +1827,24 @@ export class Room extends DurableObject<Env> {
     if (now - this.botCheckedAt < DISCORD_BOT_CHECK_INTERVAL_MS) return;
     this.botCheckedAt = now;
     const inGuild = await fetchBotInGuild(config, room.discord.guildId);
+    const fetched = inGuild
+      ? await fetchBotPermissions(config, room.discord.channelId)
+      : null;
     if (this.deleted || inGuild === null) return;
-    if (this.readRoom()?.discord?.botInGuild === inGuild) return;
+    const before = this.readRoom()?.discord;
+    if (!before) return;
+    // 入っているのに権限を確かめられなかったときは、前の結果のままにする
+    const permissions = inGuild ? (fetched ?? before.botPermissions) : null;
+    if (
+      before.botInGuild === inGuild &&
+      JSON.stringify(before.botPermissions) === JSON.stringify(permissions)
+    ) {
+      return;
+    }
     this.ctx.storage.sql.exec(
-      "UPDATE room SET discord_bot_in_guild = ? WHERE id = 1",
+      "UPDATE room SET discord_bot_in_guild = ?, discord_bot_permissions = ? WHERE id = 1",
       inGuild ? 1 : 0,
+      permissions && JSON.stringify(permissions),
     );
     this.broadcastState();
   }
@@ -2307,8 +2353,7 @@ export class Room extends DurableObject<Env> {
           | "setMode"
           | "setPromptStyle"
           | "setCustomPrompt"
-          | "setChannelPost"
-          | "checkDiscordBot";
+          | "setChannelPost";
       }
     >,
   ) {
@@ -2334,12 +2379,8 @@ export class Room extends DurableObject<Env> {
           parsed.enabled ? 1 : 0,
         );
         this.broadcastState();
-        // オンにしたら、Bot がサーバーに入っているかも確かめ直す
-        if (parsed.enabled) await this.refreshBotInGuild();
-        return;
-      case "checkDiscordBot":
-        // 誰でも頼める。短い間に何度も頼まれたら、確かめずに終わる（エラーも返さない）
-        await this.refreshBotInGuild();
+        // オンにしたら、Bot がサーバーに入っているかと、権限も確かめ直す
+        if (parsed.enabled) await this.refreshBot();
         return;
       case "setMode":
         if (!sender.isHost) {
@@ -2644,6 +2685,7 @@ export class Room extends DurableObject<Env> {
       watchers: this.readWatchers().map((w) => ({
         id: w.id,
         name: w.name,
+        avatarUrl: w.avatarUrl,
         waiting: w.waitingSince !== null,
       })),
       connectedIds: new Set(
@@ -2667,6 +2709,7 @@ export class Room extends DurableObject<Env> {
         canPost: room.discord.canPost,
         postToChannel: room.discord.postToChannel,
         botInGuild: room.discord.botInGuild,
+        botPermissions: room.discord.botPermissions,
       },
     };
     // 観戦している人にも、その人に向けた状態（reveal と result の写真だけ）を送る
@@ -2722,7 +2765,7 @@ export class Room extends DurableObject<Env> {
            reveal_photo_index, reveal_opened, reveal_reason_revealed, reveal_awaiting_ready,
            result_at, empty_since, discord_instance_id, discord_activity_checked_at,
            discord, discord_channel_id, discord_guild_id, discord_can_post, channel_post,
-           discord_bot_in_guild, result_posted, awaiting_next_game, next_prompt
+           discord_bot_in_guild, discord_bot_permissions, result_posted, awaiting_next_game, next_prompt
          FROM room WHERE id = 1`,
       )
       .toArray()[0];
@@ -2759,6 +2802,11 @@ export class Room extends DurableObject<Env> {
                     row.discord_bot_in_guild === null
                       ? null
                       : row.discord_bot_in_guild === 1,
+                  botPermissions: row.discord_bot_permissions
+                    ? DiscordBotPermissionsSchema.parse(
+                        JSON.parse(row.discord_bot_permissions),
+                      )
+                    : null,
                 }
               : null,
           resultPosted: row.result_posted === 1,

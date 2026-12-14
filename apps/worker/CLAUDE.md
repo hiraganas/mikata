@@ -54,7 +54,7 @@
 - **アイデアハックの、ホストの写真 1 枚だけのゲーム**（決まりごとはルートの `CLAUDE.md` の「モード」）は、`game.ts` の `isSinglePhotoMode` で分ける。写真を送れるのはホストだけ（`canUploadPhoto`）、投稿で待つのもホストだけ（`postingPlayerIds`）、ホストも自分の写真にコメントする（`commentsOnPhoto`）。
   - 投稿のあいだにホストが変わったら、前のホストの写真を消す（`room.ts` の `dropNonHostPosts`。譲渡と、Discord でホストを移したとき）。
   - 投稿・コメントのあいだに写真を投稿した人が抜けたら、`beginNextGame(room, "lobby")` で待機に戻す（`abortsAfterPosterLeaves`）。画面で理由を出せるよう、部屋の状態より先に `{ type: "notice", notice: "posterLeft" }` を送る。
-- **「準備OK」（共有の写真ごとと、ふりかえりの「もう一度」のあと）は、共有では切断中の人を待たない。** 押した人は `ready` の表に置き、次に進むたびに消す。そろったかは、押したとき（`ready`）だけでなく、だれかが切断・退出したときにも確かめる（`proceedIfReady`）。待っているあいだにホストから `advance` が届いたら、そろっていなくても進める（画面では 2 秒の長押し）。
+- **「準備OK」（共有の写真ごとと、ふりかえりの「もう一度」のあと）は、共有では切断中の人を待たない。** 押した人は `ready` の表に置き、次に進むたびに消す。取り消し（`unready`）が届いたら、その人を表から消す（`step` が違えば、もう進んだので何もしない）。そろったかは、押したとき（`ready`）だけでなく、だれかが切断・退出したときにも確かめる（`proceedIfReady`）。待っているあいだにホストから `advance` が届いたら、そろっていなくても進める（画面では 2 秒の長押し）。
 - **「もう一度」の次のお題は、待っているあいだ `room.next_prompt` に置き、部屋の状態には入れない**（始まるまで、ほかの人に見せないため）。写真やコメントを消すのは、始まるとき（`beginNextGame`）。
 - **観戦する人（Web 版も Discord も）は、`watchers` の表に、参加者とは別に置く。** トークンでつなぎ、部屋の状態は `watching: true` で送る。写真は `reveal` と `result` だけ返し、`commenting` でも返さない。
   - 待機中の参加と観戦の切り替え（`room.ts` の `switchWatching`。メッセージは `play` と `watch`）では、同じ ID とトークンのまま `players` と `watchers` のあいだを移す（つなぎ直さなくてよい）。
@@ -96,7 +96,8 @@
   - Discord の返事を待つあいだに、戻ってきた人や開き直した人（`away_since` が変わった人）は外さない。
   - 接続が閉じたときのコードでは見分けない。電波が切れたのか、閉じたのかが、はっきり分からないため。
 - **参加者は Discord のユーザー ID で見分ける。** 同じ人が開き直したら、同じ参加者に戻し、トークンを返し直す（画面はトークンをブラウザに保存しない）。
-- **Bot がサーバーに入っているかは、Bot のトークンでサーバーを読んで確かめる**（`fetchBotInGuild`。403・404 なら入っていない）。人が入ったときと、画面から `checkDiscordBot` が届いたとき（「アプリをサーバーに追加」を押したあとなど）に、待機中だけ確かめる。Discord の API に送りすぎないよう、部屋ごとに一定の間隔をあける（`src/roomConfig.ts` の `DISCORD_BOT_CHECK_INTERVAL_MS`。最後に確かめた時刻はメモリに置く）。
+- **Bot がサーバーに入っているかは、Bot のトークンでサーバーを読んで確かめる**（`fetchBotInGuild`。403・404 なら入っていない）。入っていれば、続けて、アクティビティを開いたチャンネルでの権限を確かめる（`fetchBotPermissions`）。どちらも `room.ts` の `refreshBot` から呼ぶ。人が入ったときと、画面から `checkDiscordBot` が届いたとき（「アプリをサーバーに追加」を押したあとなど）に、待機中だけ確かめる。Discord の API に送りすぎないよう、部屋ごとに一定の間隔をあける（`src/roomConfig.ts` の `DISCORD_BOT_CHECK_INTERVAL_MS`。最後に確かめた時刻はメモリに置く）。`checkDiscordBot` は画面が自動で送るので、観戦している人からも受け付け、どんなときもエラーは返さない（何もしていないのに、画面にエラーが出ないように）。
+- **Bot の権限は、Discord が計算したもの（`GET /channels/:id/permissions/member/:id`）を使い、ロールやチャンネルごとの設定から自分で計算しない。** この API は、チャンネルが見えないとき・VC に接続できないときは 403 を返すので、チャンネルを読めるか（`GET /channels/:id`）で、どちらなのかを見分ける（`deniedBotPermissionsOf`）。確かめられなかったときは前の結果のままにする。送るかどうかは、画面もサーバーも `packages/shared` の `postsToDiscordChannel` で決める。
 - **VC のチャットへの送信は、ホストの画面から届いた画像で行う。** ふりかえりに進むと、ホストの画面が写真ごとに虫眼鏡を重ねた画像を作り、`POST /api/rooms/:roomId/result-images`（multipart。名前を投稿 ID にした JPEG を写真の数だけと、名前を `summary`（`RESULT_SUMMARY_FIELD`）にしたまとめ画像）で送ってくる。Worker は、本文を読む前に送ってよい人か（`checkResultPost`）を、読んだあとに JPEG か・大きさを確かめ、部屋の Durable Object の `claimResultPost` で、ホストか・`result` か・オンか・まだ送っていないか（`room.result_posted`。フェーズが変わると戻す）・ゲームに出た写真とちょうど同じかを確かめてから送る。Embed に入れる文（名前・コメントなど）は Durable Object が SQLite から読んで返し、画面から届いた文は使わない。画像は R2 に保存しない。写真ごとの Embed のメッセージを送り終わってから、まとめ画像を次のメッセージで送る（`buildSummaryMessage`。届く順番を守るため、1 つのリクエストの中で順に送る。Embed を送れなかったら、まとめ画像も送らない）。まとめ画像がなければ、Embed だけを送る。
 - **VC のチャットへの送信は、ゲームを止めない。** 失敗したらログに出すだけで、もう一度は送らない。メンションは送らない（`allowed_mentions: { parse: [] }`）。名前やコメントの Markdown は打ち消してから入れる。
 
