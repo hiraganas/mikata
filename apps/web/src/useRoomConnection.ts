@@ -8,6 +8,7 @@ import {
 } from "@repo/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { roomExists } from "./api";
+import { deviceInfo } from "./deviceInfo";
 import type { Room } from "./room";
 
 /** 部屋に戻れなくなった理由 */
@@ -103,7 +104,11 @@ export function useRoomConnection(
       const socket = new WebSocket(url);
       socketRef.current = socket;
       socket.onopen = () => {
-        const hello: ClientMessage = { type: "hello", token };
+        const hello: ClientMessage = {
+          type: "hello",
+          token,
+          device: deviceInfo(),
+        };
         socket.send(JSON.stringify(hello));
       };
       socket.onmessage = (e) => {

@@ -10,6 +10,7 @@ import {
   type CommentPoint,
   DEFAULT_MAGNIFIER_SIZE,
   DEFAULT_PROMPT_STYLE,
+  type DeviceInfo,
   DISCORD_ROOM_CAPACITY,
   type DiscordBotPermissions,
   DiscordBotPermissionsSchema,
@@ -92,12 +93,15 @@ import {
   roomStateFor,
   sortByExclamations,
 } from "./roomState";
+import { sendTelemetry, telemetryHashKey } from "./telemetry";
 
 /**
- * WebSocket の attachment（2KB まで）。hello の前は、つないだ時刻を入れておき、hello のあとは参加者 ID だけを入れる。
+ * WebSocket の attachment（2KB まで）。hello の前は、つないだ時刻を入れておき、hello のあとは参加者 ID と、統計に使う端末の情報を入れる。
  * 観戦している人も、ここに観戦者の ID を入れる（参加と観戦を切り替えても、ID は変わらない）
  */
-type Attachment = { connectedAt: number } | { playerId: PlayerId };
+type Attachment =
+  | { connectedAt: number }
+  | { playerId: PlayerId; device?: DeviceInfo };
 
 /** 参加できなかったときの理由。banned は、ホストが「このルームでの再参加を許可しない」でキックした人 */
 export type JoinFailure = "full" | "started" | "banned";
@@ -1346,7 +1350,7 @@ export class Room extends DurableObject<Env> {
       return;
     }
     if (parsed.type === "hello") {
-      await this.hello(ws, parsed.token);
+      await this.hello(ws, parsed.token, parsed.device);
       return;
     }
     // 参加と観戦の切り替えは、観戦している人も送れる
@@ -1479,6 +1483,7 @@ export class Room extends DurableObject<Env> {
         showsPromptIntro("lobby", null, prompt),
       ),
     );
+    this.recordGame("started");
     await this.commit();
   }
 
@@ -1791,6 +1796,7 @@ export class Room extends DurableObject<Env> {
       // 結果に進んだら、Discord の部屋では、ホストの画面が写真に虫眼鏡を重ねた画像を作って送ってくる。
       // それを VC のチャットに送る（claimResultPost と、Worker の POST /api/rooms/:roomId/result-images）
       this.setPhase("result", null);
+      this.recordGame("finished");
     }
     return [];
   }
@@ -1895,6 +1901,7 @@ export class Room extends DurableObject<Env> {
     );
     // 次のゲームが始まるので、参加を希望している観戦者を参加者に移す
     this.promoteWatchers(closing);
+    if (to === "posting") this.recordGame("started");
     return photoKeys;
   }
 
@@ -2273,6 +2280,48 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM ready");
     // ゲームの途中で切断した人が、待機・ふりかえりに移ったとたんに抜けないよう、移ったときから数え直す
     if (leavesOnDisconnect(phase)) this.restartAwayTimers();
+  }
+
+  /**
+   * 利用状況の統計を送る（ゲームが始まったときと、写真を見終わってふりかえりに進んだとき）。
+   * いまの参加者をその場で読み、送るのは裏で行う（ゲームは待たない）。観戦している人は数えない
+   */
+  private recordGame(kind: "started" | "finished") {
+    const hashKey = telemetryHashKey(this.env);
+    const room = this.readRoom();
+    if (!hashKey || !room) return;
+    const devices = new Map(
+      this.connectedSockets().map(({ ws, playerId }) => {
+        const attachment = attachmentOf(ws);
+        return [
+          playerId,
+          attachment && "playerId" in attachment ? attachment.device : null,
+        ];
+      }),
+    );
+    const players = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        is_host: number;
+        discord_user_id: string | null;
+        client_id: string | null;
+      }>(
+        "SELECT id, is_host, discord_user_id, client_id FROM players ORDER BY seq",
+      )
+      .toArray()
+      .map((r) => ({
+        id: r.id,
+        isHost: r.is_host === 1,
+        discordUserId: r.discord_user_id,
+        clientId: r.client_id,
+        device: devices.get(r.id) ?? null,
+      }));
+    const game = {
+      edition: room.discord ? ("discord" as const) : ("web" as const),
+      mode: room.mode,
+      players,
+    };
+    this.ctx.waitUntil(sendTelemetry(kind, game, hashKey));
   }
 
   /** 接続が切れている人の、切れた時刻をいまにする（退出したことにするまでの時間を、はじめから数え直す） */
@@ -2728,7 +2777,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /** トークンで参加者（か観戦者）を見分け、この接続をその人のものにする（再接続も同じ） */
-  private async hello(ws: WebSocket, token: SessionToken) {
+  private async hello(
+    ws: WebSocket,
+    token: SessionToken,
+    device: DeviceInfo | undefined,
+  ) {
     const person =
       this.findPlayerByToken(token) ?? this.findWatcherByToken(token);
     if (!person) {
@@ -2741,7 +2794,10 @@ export class Room extends DurableObject<Env> {
         other.close(CloseCode.Replaced, "別の画面でつながりました");
       }
     }
-    ws.serializeAttachment({ playerId: person.id } satisfies Attachment);
+    ws.serializeAttachment({
+      playerId: person.id,
+      device,
+    } satisfies Attachment);
     // ホストが閉じたまま、ひとりきりだった部屋に人が来たときも、ホストを移す（Discord の部屋だけ）
     const droppedKeys = this.handOverHostIfAway();
     // 参加を希望している観戦者が、待機中に開き直したら、空きがあれば入れる

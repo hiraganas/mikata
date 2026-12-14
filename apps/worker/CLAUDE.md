@@ -105,8 +105,22 @@
   - 送れなかった理由は、Discord のエラーの番号で見分ける（`discord.ts` の `dmRefusalOf`）。50278 は同じサーバーにいない、50007 はその人が受け取らない設定にしている（同じサーバーにいないときにも返ることがあるので、Bot がサーバーにいないと分かっていれば、そちらの理由にする）。
 - **VC のチャットへの送信は、ゲームを止めない。** 失敗したらログに出すだけで、もう一度は送らない。メンションは送らない（`allowed_mentions: { parse: [] }`）。名前やコメントの Markdown は打ち消してから入れる。
 
+## 利用状況の統計（TelemetryDeck。決定）
+
+決まりごと（いつ・何を送るか）はルートの `CLAUDE.md` の「利用状況の統計」にある。コードは `src/telemetry.ts` と、`src/room.ts` の `recordGame`。
+
+- **秘密情報 `TELEMETRY_HASH_KEY` があるときだけ送る。** 本番にだけ `wrangler secret` で置く（`docs/setup.md` の「利用状況の統計」）。手元の `.dev.vars` には書かない（試しに遊んだ分が、本番の数に混ざるため）。
+- **人を見分ける ID は、この鍵を使ったハッシュ（HMAC-SHA256）にする。** Discord のユーザー ID は数字なので、ただのハッシュだと、全部の数字を試して元の ID を探せてしまうため。鍵を変えると、同じ人が別の人として数えられる。
+- 送るイベント（`Game.edition`・`Game.mode`・`Game.playerCount` を付ける）:
+  - `Game.started`: ゲームが始まったとき（「もう一度」も）に 1 件
+  - `Game.played`: 同じとき、参加している人ごとに 1 件
+  - `Game.finished`: 写真を見終わってふりかえりに進んだときに 1 件（写真が 1 枚も出なかったゲームでは送らない）
+- **ゲームに 1 件のイベントは、ホストの分として送る。** 部屋を 1 人の利用者として送ると、TelemetryDeck の利用者の数が、実際より多くなるため。
+- **端末の情報は、画面が `hello` に付けて送り、接続の attachment に入れておく**（SQLite には保存しない）。TelemetryDeck に用意されている項目の名前（`TelemetryDeck.Device.platform` など）に直して送る（`deviceParameters`）。サーバー（Worker）から送ると、TelemetryDeck は端末の種類などを自分では調べないため。
+- 送るのは `ctx.waitUntil` で裏で行い、失敗したらログに出すだけで、送り直さない。
+
 ## Durable Objects の注意点
 
 - WebSocket は `ws.accept()` ではなく `ctx.acceptWebSocket()` で受け付ける。`ws.accept()` だと Hibernation が効かない。
-- `serializeAttachment` に入れられるのは 2KB まで。参加者 ID（`hello` が届くまでは、つないだ時刻）くらいの小さいデータだけにし、それ以外は SQLite に置く。
+- `serializeAttachment` に入れられるのは 2KB まで。参加者 ID（`hello` が届くまでは、つないだ時刻）と、統計に使う端末の情報くらいの小さいデータだけにし、それ以外は SQLite に置く。
 - Alarm は 1 つの Durable Object に 1 つだけで、`setAlarm` すると前の予定が上書きされる。フェーズの終了時刻は SQLite にも保存しておき、Alarm が動いたときはそれを見て処理する。

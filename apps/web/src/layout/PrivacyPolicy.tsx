@@ -20,8 +20,11 @@ const GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy";
 const CLOUDFLARE_PRIVACY_URL = "https://www.cloudflare.com/privacypolicy/";
 /** Discord のプライバシーポリシー */
 const DISCORD_PRIVACY_URL = "https://discord.com/privacy";
+/** TelemetryDeck の、アプリの利用者の情報の扱いの説明（英語） */
+const TELEMETRYDECK_PRIVACY_URL =
+  "https://telemetrydeck.com/docs/guides/privacy-faq/";
 const ENACTED_ON = "2026年12月10日";
-export const PRIVACY_UPDATED_ON = "2026年12月14日";
+export const PRIVACY_UPDATED_ON = "2026年12月15日";
 
 /** ほかのサイトへのリンク。新しいタブで開き、このアプリの情報を渡さない */
 export function ExternalLink({
@@ -80,6 +83,9 @@ export function PrivacyPolicy() {
             アドレス、ブラウザの種類、アクセスした場所（URL）、日時など）
           </li>
           <li>
+            端末の情報（OS・機種・ブラウザの種類とバージョン、画面の大きさと向き、言語と地域の設定、画面の明るさの設定（ライト・ダーク））と、使っているこのアプリのバージョン。部屋につないだときに送ります
+          </li>
+          <li>
             Discord のアクティビティとして遊ぶときは、Discord のユーザー
             ID・名前・アイコンなど（くわしくは「6. Discord で遊ぶとき」）
           </li>
@@ -109,10 +115,14 @@ export function PrivacyPolicy() {
             ID。Discord で遊ぶときは Discord のユーザー ID）
           </li>
           <li>不具合を調べたり、不正な使い方を防いだりするため</li>
+          <li>
+            遊んだ人の数・遊ばれた回数・使われている端末の種類などの統計を取り、このアプリをよくするため（くわしくは「5.
+            Cookie とアクセス解析」）
+          </li>
         </ul>
         <p>
           これ以外には使いません。広告や AI
-          の学習には使わず、売ったり、ほかの人に渡したりもしません。
+          の学習には使わず、売ったりもしません。このポリシーに書いたサービス（Cloudflare・TelemetryDeck・Discord）に送るほかは、ほかの人に渡しません。
         </p>
       </section>
 
@@ -196,6 +206,11 @@ export function PrivacyPolicy() {
             アクセスの記録は、Cloudflare のサービスの上に、最大 7 日間残ります。
           </li>
           <li>
+            統計のために TelemetryDeck
+            に送った情報は、このアプリの後片付けでは消えません（「5. Cookie
+            とアクセス解析」）。端末の情報は、このアプリのサーバーでは、部屋につながっているあいだだけ持ちます。
+          </li>
+          <li>
             ブラウザに保存する参加者 ID
             とトークン（アプリを閉じても同じ部屋に戻れるようにするため）は、部屋から出たときと、部屋がなくなったあとでこのアプリを開いたときに消します。
           </li>
@@ -206,9 +221,46 @@ export function PrivacyPolicy() {
         <h3>5. Cookie とアクセス解析</h3>
         <p>
           このアプリ自身は Cookie
-          を使いません。広告やアクセス解析のツールも使っていません。フォントや画像は、すべてこのアプリのサーバーから配信しています（Discord
+          を使いません。広告のツールも使っていません。フォントや画像は、すべてこのアプリのサーバーから配信しています（Discord
           で遊ぶときの参加者・観戦している人のアイコンだけは、Discord
           から読み込みます）。
+        </p>
+        <p>
+          遊んだ人の数や遊ばれた回数などの統計を取るため、ドイツの TelemetryDeck
+          GmbH が提供するサービス「TelemetryDeck」を使っています。
+        </p>
+        <ul>
+          <li>
+            <strong>送るとき</strong>
+            ：ゲームが始まったときと、ふりかえりに進んだときに、このアプリのサーバーから送ります。お使いの端末から
+            TelemetryDeck に直接つなぐことはありません。
+          </li>
+          <li>
+            <strong>送る情報</strong>：日時、Web 版か Discord
+            版か、モード、参加した人数、端末の情報とこのアプリのバージョン（「1.
+            集める情報」）と、同じ人を 2
+            回数えないための文字列。この文字列は、ブラウザごとの ID（Discord
+            で遊ぶときは Discord のユーザー ID）から、元の ID
+            に戻せないように作ります。
+          </li>
+          <li>
+            <strong>送らない情報</strong>
+            ：名前・アバター・写真・コメント・お題・ルーム ID・IP
+            アドレスと、元の ID。
+          </li>
+          <li>
+            <strong>残る期間</strong>
+            ：送った情報は TelemetryDeck
+            に残ります。期間は決めていません。TelemetryDeck の仕組みのため、1
+            人の分だけを消すことはできません。
+          </li>
+        </ul>
+        <p>
+          TelemetryDeck での情報の扱いは、
+          <ExternalLink href={TELEMETRYDECK_PRIVACY_URL}>
+            TelemetryDeck の説明（英語）
+          </ExternalLink>
+          をご覧ください。
         </p>
         <p>
           次に開くときに速く表示できるよう、このアプリの画面のファイル（プログラム・フォント・画像）を、お使いのブラウザに保存します（Service
@@ -249,7 +301,9 @@ export function PrivacyPolicy() {
             ：Discord のユーザー
             ID、ユーザー名・表示名・サーバーでのニックネーム、アイコン、アクティビティを開いたサーバーとチャンネル。ニックネーム（なければ表示名）とアイコンを、このアプリの名前とアバターに使います。ユーザー
             ID
-            は、同じ人を同じ参加者に戻すためと、ホストが再参加を許可しなかった人を同じ部屋に入れないために使います。これらは部屋の情報と一緒に保存し、「4.
+            は、同じ人を同じ参加者に戻すためと、ホストが再参加を許可しなかった人を同じ部屋に入れないためと、統計（「5.
+            Cookie とアクセス解析」）で同じ人を 2
+            回数えないために使います。これらは部屋の情報と一緒に保存し、「4.
             保存する場所と期間」のとおりに消します。
           </li>
           <li>
