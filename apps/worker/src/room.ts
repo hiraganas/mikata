@@ -29,6 +29,7 @@ import {
   showsPromptIntro,
 } from "@repo/shared";
 import {
+  activityCheckTime,
   cleanupTime,
   disconnectLeaveTime,
   earliest,
@@ -36,6 +37,7 @@ import {
 } from "./cleanup";
 import {
   discordConfig,
+  fetchActivityInstance,
   fetchBotInGuild,
   type ResultPostPhoto,
 } from "./discord";
@@ -103,6 +105,8 @@ export type JoinResult =
 export type DiscordJoinInput = {
   /** Discord のユーザー ID。同じ人が開き直したら、同じ参加者に戻すのに使う */
   discordUserId: string;
+  /** アクティビティのインスタンス。接続が切れた人が、まだアクティビティを開いているかを Discord に聞くのに使う */
+  instanceId: string;
   /** 参加者の名前（サーバーニックネームなどを、名前の上限までにしたもの） */
   name: PlayerName;
   avatarUrl: string | null;
@@ -117,6 +121,10 @@ export type DiscordJoinInput = {
 /** Discord の部屋の設定。Web 版の部屋では null */
 type DiscordRoomInfo = {
   channelId: string;
+  /** アクティビティのインスタンス。この列を足す前に作った部屋では null */
+  instanceId: string | null;
+  /** 接続が切れた人が、まだアクティビティを開いているかを、最後に Discord に聞いた時刻 */
+  activityCheckedAt: number | null;
   guildId: string | null;
   canPost: boolean;
   /** 本人のコメントをひっくり返したときに、VC のチャットに送るか */
@@ -268,6 +276,8 @@ type RoomRow = {
   empty_since: number | null;
   discord: number;
   discord_channel_id: string | null;
+  discord_instance_id: string | null;
+  discord_activity_checked_at: number | null;
   discord_guild_id: string | null;
   discord_can_post: number;
   channel_post: number;
@@ -428,6 +438,9 @@ export class Room extends DurableObject<Env> {
         "INTEGER NOT NULL DEFAULT 0",
       );
       addColumnIfMissing(sql, "room", "next_prompt", "TEXT");
+      // アクティビティのインスタンスと、接続が切れた人がまだ開いているかを最後に Discord に聞いた時刻
+      addColumnIfMissing(sql, "room", "discord_instance_id", "TEXT");
+      addColumnIfMissing(sql, "room", "discord_activity_checked_at", "INTEGER");
       // seq は参加した順
       ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS players (
@@ -623,14 +636,15 @@ export class Room extends DurableObject<Env> {
     if (created) {
       // 作った人が WebSocket でつながらないまま放っておかれても片付くよう、はじめは「全員の接続が切れている」ことにする
       this.ctx.storage.sql.exec(
-        `INSERT INTO room (id, room_id, phase, empty_since, discord, discord_channel_id, discord_guild_id, discord_can_post)
-         VALUES (1, ?, ?, ?, 1, ?, ?, ?)`,
+        `INSERT INTO room (id, room_id, phase, empty_since, discord, discord_channel_id, discord_guild_id, discord_can_post, discord_instance_id)
+         VALUES (1, ?, ?, ?, 1, ?, ?, ?, ?)`,
         roomId,
         "lobby" satisfies Phase,
         Date.now(),
         input.channelId,
         input.guildId,
         input.canPost ? 1 : 0,
+        input.instanceId,
       );
     }
     // 人が入るたびに、Bot がサーバーに入っているかを確かめ直す（入るのは待たない）
@@ -643,10 +657,14 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (player) {
-      // アイコンは変わっているかもしれないので新しくする。名前は待機画面で変えたかもしれないので、そのままにする
+      // アイコンは変わっているかもしれないので新しくする。名前は待機画面で変えたかもしれないので、そのままにする。
+      // 接続が切れていた人は、いま開き直したところなので、切れた時刻を数え直す（leaveClosedActivity で外さないように）
       this.ctx.storage.sql.exec(
-        "UPDATE players SET avatar_url = ? WHERE id = ?",
+        `UPDATE players SET avatar_url = ?,
+           away_since = CASE WHEN away_since IS NULL THEN NULL ELSE ? END
+         WHERE id = ?`,
         input.avatarUrl,
+        Date.now(),
         player.id,
       );
       this.broadcastState();
@@ -662,6 +680,15 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (watcher) {
+      this.ctx.storage.sql.exec(
+        `UPDATE watchers SET avatar_url = ?,
+           away_since = CASE WHEN away_since IS NULL THEN NULL ELSE ? END
+         WHERE id = ?`,
+        input.avatarUrl,
+        Date.now(),
+        watcher.id,
+      );
+      this.broadcastState();
       return {
         ok: true,
         value: { roomId, playerId: watcher.id, token: watcher.token },
@@ -755,8 +782,9 @@ export class Room extends DurableObject<Env> {
 
   /**
    * 参加者を部屋から外し、そのあとの後始末をする。「退出」と、ゲームの途中のホストの「部屋からキック」と、
-   * 待機・ふりかえりで接続が切れたままの人を退出したことにするとき（leaveDisconnected）に使う
-   * （どちらも、抜けた人の写真・コメントの扱いと、そのあとの進め方は同じ）。code・reason は、外した人の接続を閉じるときに送る
+   * 待機・ふりかえりで接続が切れたままの人を退出したことにするとき（leaveDisconnected）と、
+   * Discord でアクティビティを閉じた人を退出したことにするとき（leaveClosedActivity）に使う
+   * （どれも、抜けた人の写真・コメントの扱いと、そのあとの進め方は同じ）。code・reason は、外した人の接続を閉じるときに送る
    */
   private async removeFromRoom(
     player: PlayerRow,
@@ -1829,7 +1857,7 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Alarm が動いた。Alarm は 1 つしかないので、フェーズの締め切り（制限時間）・部屋の後片付け・
-   * 接続が切れたままの人を退出したことにする時刻の、いちばん近い時刻に合わせてある。どの時刻が来たかは SQLite を見て決める
+   * 接続が切れたままの人を退出したことにする時刻・アクティビティを閉じたかを Discord に聞く時刻の、いちばん近い時刻に合わせてある。どの時刻が来たかは SQLite を見て決める
    */
   async alarm() {
     if (this.deleted) return;
@@ -1845,6 +1873,7 @@ export class Room extends DurableObject<Env> {
     }
     await this.leaveDisconnected(now);
     if (this.deleted) return;
+    this.checkActivityIfDue(now);
     if (room.deadline !== null && room.deadline <= now) {
       // 終わっていない人がいても進む（写真なし・コメントなしとして扱う）
       if (room.phase === "posting") this.enterCommenting(room);
@@ -1888,6 +1917,98 @@ export class Room extends DurableObject<Env> {
         "接続が切れたので退出しました",
       );
     }
+  }
+
+  /**
+   * Discord の部屋で、接続が切れた人がまだアクティビティを開いているかを、Discord に聞く時刻が来ていたら聞く。
+   * Discord の返事が遅くても制限時間などが遅れないよう、返事は待たない
+   */
+  private checkActivityIfDue(now: number) {
+    const discord = this.readRoom()?.discord;
+    const at = this.nextActivityCheck(discord ?? null);
+    if (!discord?.instanceId || at === null || at > now) return;
+    this.ctx.storage.sql.exec(
+      "UPDATE room SET discord_activity_checked_at = ? WHERE id = 1",
+      now,
+    );
+    this.ctx.waitUntil(this.leaveClosedActivity(discord.instanceId));
+  }
+
+  /** 次に Discord に聞く時刻。Web 版の部屋か、接続が切れている人がいなければ null */
+  private nextActivityCheck(discord: DiscordRoomInfo | null): number | null {
+    if (!discord?.instanceId) return null;
+    return earliest(
+      ...this.awayPeople().map((p) =>
+        activityCheckTime(p.since, discord.activityCheckedAt),
+      ),
+    );
+  }
+
+  /**
+   * 接続が切れている人のうち、Discord でアクティビティを閉じた人を、「退出」したことにする。
+   * 電波が切れただけの人などは、Discord の一覧に残っているので、そのまま待つ。確かめられなかったときも外さない
+   */
+  private async leaveClosedActivity(instanceId: string) {
+    const config = discordConfig(this.env);
+    const away = this.awayPeople();
+    if (!config || away.length === 0) return;
+    let users: string[];
+    try {
+      // 全員が閉じたら、インスタンスごとなくなる
+      users = (await fetchActivityInstance(config, instanceId))?.users ?? [];
+    } catch (e) {
+      console.error(e);
+      return;
+    }
+    for (const person of away) {
+      if (this.deleted) return;
+      if (!person.discordUserId || users.includes(person.discordUserId)) {
+        continue;
+      }
+      // 聞いているあいだに戻ってきた人や、開き直した人は外さない
+      const stillAway = this.awayPeople().some(
+        (p) => p.id === person.id && p.since === person.since,
+      );
+      const room = this.readRoom();
+      if (!stillAway || !room) continue;
+      const reason = "アクティビティを退出しました";
+      const player = this.readPlayers().find((p) => p.id === person.id);
+      if (player) {
+        await this.removeFromRoom(
+          player,
+          room,
+          CloseCode.InvalidSession,
+          reason,
+        );
+      } else {
+        await this.removeWatcher(person.id, CloseCode.InvalidSession, reason);
+      }
+    }
+  }
+
+  /** 接続が切れている参加者・観戦者の全員（参加者が先）。discordUserId は Web 版では null */
+  private awayPeople(): {
+    id: PlayerId;
+    discordUserId: string | null;
+    since: number;
+  }[] {
+    return ["players", "watchers"].flatMap((table) =>
+      this.ctx.storage.sql
+        .exec<{
+          id: string;
+          discord_user_id: string | null;
+          away_since: number;
+        }>(
+          `SELECT id, discord_user_id, away_since FROM ${table}
+           WHERE away_since IS NOT NULL ORDER BY seq`,
+        )
+        .toArray()
+        .map((r) => ({
+          id: r.id,
+          discordUserId: r.discord_user_id,
+          since: r.away_since,
+        })),
+    );
   }
 
   /** 接続が切れている参加者・観戦者のうち、いちばん早く切れた人。全員つながっていれば null */
@@ -2070,8 +2191,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Alarm を、いまのフェーズの締め切り・部屋の後片付け・接続が切れたままの人を退出したことにする時刻の、
-   * いちばん近い時刻に合わせる。
+   * Alarm を、いまのフェーズの締め切り・部屋の後片付け・接続が切れたままの人を退出したことにする時刻・
+   * アクティビティを閉じたかを Discord に聞く時刻の、いちばん近い時刻に合わせる。
    * Alarm は 1 つしかないので、時刻は SQLite（deadline・result_at・empty_since・players の away_since）を正とする
    */
   private async syncAlarm() {
@@ -2085,6 +2206,7 @@ export class Room extends DurableObject<Env> {
             this.longestAway()?.since ?? null,
             room.emptySince,
           ),
+          this.nextActivityCheck(room.discord),
         )
       : null;
     if (at === null) await this.ctx.storage.deleteAlarm();
@@ -2598,7 +2720,7 @@ export class Room extends DurableObject<Env> {
       .exec<RoomRow>(
         `SELECT room_id, phase, mode, prompt_style, custom_prompt, prompt, step, deadline,
            reveal_photo_index, reveal_opened, reveal_reason_revealed, reveal_awaiting_ready,
-           result_at, empty_since,
+           result_at, empty_since, discord_instance_id, discord_activity_checked_at,
            discord, discord_channel_id, discord_guild_id, discord_can_post, channel_post,
            discord_bot_in_guild, result_posted, awaiting_next_game, next_prompt
          FROM room WHERE id = 1`,
@@ -2628,6 +2750,8 @@ export class Room extends DurableObject<Env> {
             row.discord === 1 && row.discord_channel_id
               ? {
                   channelId: row.discord_channel_id,
+                  instanceId: row.discord_instance_id,
+                  activityCheckedAt: row.discord_activity_checked_at,
                   guildId: row.discord_guild_id,
                   canPost: row.discord_can_post === 1,
                   postToChannel: row.channel_post === 1,
