@@ -2,6 +2,8 @@ import type { Phase } from "@repo/shared";
 import { leavesOnDisconnect } from "./game";
 import {
   DISCONNECT_LEAVE_DELAY_MS,
+  DISCORD_LEAVE_CHECK_DELAYS_MS,
+  DISCORD_LEAVE_CHECK_INTERVAL_MS,
   EMPTY_LOBBY_CLEANUP_DELAY_MS,
   EMPTY_ROOM_CLEANUP_DELAY_MS,
   RESULT_CLEANUP_DELAY_MS,
@@ -45,6 +47,21 @@ export function disconnectLeaveTime(
   if (awaySince === null || !leavesOnDisconnect(phase)) return null;
   if (phase === "lobby" && emptySince !== null) return null;
   return awaySince + DISCONNECT_LEAVE_DELAY_MS;
+}
+
+/**
+ * Discord の部屋で、接続が切れた人がまだアクティビティを開いているかを、次に Discord に聞く時刻。
+ * awaySince はその人の接続が切れた時刻、checkedAt は最後に聞いた時刻（部屋ごと。まだ聞いていなければ null）
+ */
+export function activityCheckTime(
+  awaySince: number,
+  checkedAt: number | null,
+): number {
+  const last = checkedAt ?? 0;
+  const next = DISCORD_LEAVE_CHECK_DELAYS_MS.map((d) => awaySince + d).find(
+    (at) => at > last,
+  );
+  return next ?? last + DISCORD_LEAVE_CHECK_INTERVAL_MS;
 }
 
 /** null を除いた中で、いちばん早い時刻。どれも null なら null */

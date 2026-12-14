@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activityCheckTime,
   cleanupTime,
   disconnectLeaveTime,
   earliest,
@@ -8,6 +9,8 @@ import {
 import { newPhotoKey } from "./photo";
 import {
   DISCONNECT_LEAVE_DELAY_MS,
+  DISCORD_LEAVE_CHECK_DELAYS_MS,
+  DISCORD_LEAVE_CHECK_INTERVAL_MS,
   EMPTY_LOBBY_CLEANUP_DELAY_MS,
   EMPTY_ROOM_CLEANUP_DELAY_MS,
   RESULT_CLEANUP_DELAY_MS,
@@ -77,6 +80,30 @@ describe("disconnectLeaveTime", () => {
     expect(disconnectLeaveTime("lobby", 1000, 1000)).toBeNull();
     expect(disconnectLeaveTime("result", 1000, 1000)).toBe(
       1000 + DISCONNECT_LEAVE_DELAY_MS,
+    );
+  });
+});
+
+describe("activityCheckTime", () => {
+  it("接続が切れてから、決めた時間ごとに聞く", () => {
+    const [first, second, third] = DISCORD_LEAVE_CHECK_DELAYS_MS.map(
+      (d) => 1000 + d,
+    ) as [number, number, number];
+    expect(activityCheckTime(1000, null)).toBe(first);
+    expect(activityCheckTime(1000, first)).toBe(second);
+    expect(activityCheckTime(1000, second + 10)).toBe(third);
+  });
+
+  it("はじめの何度かを聞き終えたら、同じ間隔で聞き続ける", () => {
+    const checkedAt = 1000 + 60_000;
+    expect(activityCheckTime(1000, checkedAt)).toBe(
+      checkedAt + DISCORD_LEAVE_CHECK_INTERVAL_MS,
+    );
+  });
+
+  it("前に聞いたあとで接続が切れた人は、はじめから数える", () => {
+    expect(activityCheckTime(100_000, 50_000)).toBe(
+      100_000 + (DISCORD_LEAVE_CHECK_DELAYS_MS[0] ?? 0),
     );
   });
 });

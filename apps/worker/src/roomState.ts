@@ -114,7 +114,12 @@ export function roomStateFor(viewerId: PlayerId, room: RoomData): RoomState {
     watching,
     watchers: room.watchers
       .filter((w) => room.phase === "lobby" || w.id === viewerId)
-      .map((w) => ({ id: w.id, name: w.name, waiting: w.waiting })),
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        avatarUrl: w.avatarUrl,
+        waiting: w.waiting,
+      })),
     discord: room.discord,
     mode: room.mode,
     promptStyle: room.promptStyle,

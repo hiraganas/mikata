@@ -24,10 +24,10 @@ import {
   Link,
   Share,
 } from "lucide-react";
-import waitingArt from "../assets/avatar-waiting.webp";
 import { Avatar } from "../avatar/Avatar";
 import { hostFirst, PlayerBadges } from "../avatar/PlayerBadges";
 import { isOverLimit } from "../form/LimitedTextarea";
+import { BuildInfo } from "../layout/BuildInfo";
 import { Screen } from "../layout/Screen";
 import { MODE_INFO, MODES, shiftMode } from "../modes";
 import {
@@ -184,33 +184,37 @@ export function Lobby({
     <Screen
       actionsAlign="center"
       actions={
-        isHost ? (
-          startProblem ? (
-            // 押せない理由を、ボタンの中に出す（ボタンの高さを変えないため）
-            <button type="button" className="btn start-button" disabled>
-              {startProblem}
-            </button>
+        <>
+          {isHost ? (
+            startProblem ? (
+              // 押せない理由を、ボタンの中に出す（ボタンの高さを変えないため）
+              <button type="button" className="btn start-button" disabled>
+                {startProblem}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn start-button"
+                onClick={() => {
+                  // 送っていないお題を先に送る。WebSocket は順番どおり届くので、サーバーは新しいお題で始める
+                  customPrompt.flush();
+                  onStart();
+                }}
+              >
+                はじめる
+              </button>
+            )
           ) : (
-            <button
-              type="button"
-              className="btn start-button"
-              onClick={() => {
-                // 送っていないお題を先に送る。WebSocket は順番どおり届くので、サーバーは新しいお題で始める
-                customPrompt.flush();
-                onStart();
-              }}
-            >
-              はじめる
+            // ホストでない人の画面でも、同じ大きさにしてそろえる
+            <button type="button" className="btn start-button" disabled>
+              {roomState && members.length === 0
+                ? "参加する人を待っています"
+                : "ホストが始めるのを待っています"}
             </button>
-          )
-        ) : (
-          // ホストでない人の画面でも、同じ大きさにしてそろえる
-          <button type="button" className="btn start-button" disabled>
-            {roomState && members.length === 0
-              ? "参加する人を待っています"
-              : "ホストが始めるのを待っています"}
-          </button>
-        )
+          )}
+          {/* Discord にはトップ画面がないので、バージョンは待機画面に出す */}
+          {discordRoom && <BuildInfo />}
+        </>
       }
     >
       <div
@@ -227,6 +231,7 @@ export function Lobby({
             <DiscordSettings
               postToChannel={roomState.discord.postToChannel}
               botInGuild={roomState.discord.botInGuild}
+              botPermissions={roomState.discord.botPermissions}
               isHost={isHost}
               onChangePostToChannel={onSetChannelPost}
               onAddBot={onAddDiscordBot}
@@ -298,8 +303,7 @@ export function Lobby({
 
         <section className="card lobby-mode" aria-labelledby="mode-title">
           <h2 id="mode-title" className="card-title">
-            モード{" "}
-            {!isHost && <span className="count">（ホストが選びます）</span>}
+            モード {!isHost && <span className="count">（ホストが選択）</span>}
           </h2>
           <div className="mode-switch">
             <button
@@ -418,7 +422,7 @@ export function Lobby({
                 ) : (
                   // biome-ignore lint/suspicious/noArrayIndexKey: 枠の位置そのものが key
                   <li key={i} className="member empty">
-                    <WaitingAvatar />
+                    <Avatar index={null} />
                     待機中…
                   </li>
                 ),
@@ -473,7 +477,7 @@ export function Lobby({
                   const isMe = w.id === room.playerId;
                   return (
                     <li key={w.id} className={isMe ? "member me" : "member"}>
-                      <WaitingAvatar />
+                      <Avatar index={null} url={w.avatarUrl} />
                       <span className="member-name">{w.name}</span>
                       {isMe && (
                         <span className="badge muted me-badge">あなた</span>
@@ -503,20 +507,5 @@ export function Lobby({
         </div>
       </div>
     </Screen>
-  );
-}
-
-/** 眠っている鳥の絵。空いている枠と、観戦している人に出す。大きさは、参加している人のアバター（.avatar）とそろえる */
-function WaitingAvatar() {
-  return (
-    <img
-      src={waitingArt}
-      alt=""
-      aria-hidden="true"
-      width={28}
-      height={28}
-      className="avatar"
-      draggable={false}
-    />
   );
 }

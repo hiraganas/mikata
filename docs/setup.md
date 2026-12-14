@@ -121,6 +121,24 @@ API トークンの作成と登録は、人にやってもらう（Claude Code �
 
 送りすぎを止める回数の制限（`apps/worker/wrangler.jsonc` の `ratelimits`）は、Cloudflare の Workers の Rate Limiting を使う。ダッシュボードで作っておくものはない。`namespace_id` が、同じ Cloudflare アカウントのほかの Worker と重なっていないことだけ確かめる。
 
+## 新しいバージョンを出す
+
+アプリのバージョンを上げると、使っている人が次に開いたときに、GitHub の Release の本文が「変更内容」として出る。本文はそのまま画面に出るので、使う人が読む文として書く（画像は出ない）。
+
+ふだんの変更は `develop` にためておき、バージョンを上げるときに `main` に入れる（`CLAUDE.md` の「ブランチの流れ」）。
+
+1. `apps/web/src/version.ts` の `APP_VERSION` を上げた PR を、`develop` に入れる（例: `1.1`）。
+2. 手元で `develop` を動かして（`pnpm dev`）、最後まで遊べるか確かめる。
+3. `develop` から `main` への PR を作る（タイトルは `v1.1` など）。説明に、このバージョンで閉じる Issue を `closes #N` でまとめて書く。
+4. CI が通ったら、「Create a merge commit」でマージする。本番にデプロイされる。`develop` は消さない。
+5. GitHub の「Releases > Draft a new release」で、タグを `v1.1`（`v` ＋ 同じ番号）、Target を `main` にし、本文に変更内容を書いて公開する。
+6. `release.yml` が `main` をデプロイし直し、変更内容が画面に入る。
+
+確認: GitHub の「Actions」で、Release を公開したあとの `CI` の `deploy` が成功している。
+
+- 本文をあとから直したときも、自動でデプロイし直す。もう見た人には、もう一度は出ない。
+- バージョンを上げずにデプロイしたとき（ビルド番号だけが変わったとき）は、変更内容は出ない。
+
 ## Discord Activity（一度だけ。Discord のアプリの持ち主がやる）
 
 Discord のボイスチャンネルで、アクティビティとして遊べるようにする設定。Discord Developer Portal（https://discord.com/developers/applications）で、アプリの画面を開いて行う。設定とトークンの扱いは、人にやってもらう（Claude Code はトークンを扱わない）。

@@ -2,6 +2,7 @@ import {
   type ClientMessage,
   NO_PROMPT_TEXT,
   type PlayerId,
+  postsToDiscordChannel,
   REASON_MAX_LENGTH,
   ReasonTextSchema,
   type RoomState,
@@ -227,15 +228,13 @@ function PostingForm({
           <Lock size={14} aria-hidden="true" />
           書いたことは、共有まであなた以外には見えません
         </p>
-        {/* Discord の部屋で、ホストが「チャットに写真とコメントを残す」をオンにしていて、Bot がサーバーにいるとき */}
-        {roomState?.discord?.canPost &&
-          roomState.discord.postToChannel &&
-          roomState.discord.botInGuild !== false && (
-            <p className="hint with-icon">
-              <Send size={14} aria-hidden="true" />
-              ふりかえりに進んだら、写真とコメントは VC のチャットにも残ります
-            </p>
-          )}
+        {/* Discord の部屋で、ホストが「チャットに写真とコメントを残す」をオンにしていて、Bot が送れるとき */}
+        {roomState?.discord && postsToDiscordChannel(roomState.discord) && (
+          <p className="hint with-icon">
+            <Send size={14} aria-hidden="true" />
+            ふりかえりに進んだら、写真とコメントは VC のチャットにも残ります
+          </p>
+        )}
       </div>
     </Screen>
   );
