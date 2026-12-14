@@ -1,4 +1,4 @@
-import type { CommentPoint } from "@repo/shared";
+import { type CommentPoint, PHOTO_MAX_LONG_SIDE } from "@repo/shared";
 import { avatarArt } from "../avatar/Avatar";
 import { discordCdnUrl } from "../discord";
 import {
@@ -118,17 +118,19 @@ function drawWithEdge(
   draw();
 }
 
-/**
- * 写真の上に虫眼鏡を描く。photo は写真を描いた範囲。
- * 大きさは、画面と同じく写真の幅と高さから決める（どの大きさの画像でも、写真に対して同じ大きさになる）
- */
-export async function drawMagnifiers(
-  ctx: CanvasRenderingContext2D,
+/** 絵を読み込んだ虫眼鏡（loadMagnifiers） */
+export type LoadedMagnifier = {
+  mark: MagnifierMark;
+  art: HTMLImageElement;
+  /** Discord のアイコン。あれば虫眼鏡だけの絵を描き、柄の先にアイコンを出す */
+  discordIcon: AvatarImage | null;
+};
+
+/** 虫眼鏡の絵を読み込む（描く順番は、コメントの順のまま） */
+export async function loadMagnifiers(
   marks: readonly MagnifierMark[],
-  photo: Rect,
-) {
-  // 先に絵を全部読み込む（描く順番は、コメントの順のまま）
-  const loaded = await Promise.all(
+): Promise<LoadedMagnifier[]> {
+  return Promise.all(
     marks.map(async (mark) => {
       const icon = mark.avatarUrl
         ? await loadAvatar(mark.avatar, mark.avatarUrl)
@@ -144,28 +146,104 @@ export async function drawMagnifiers(
       return { mark, art, discordIcon };
     }),
   );
+}
+
+/** 虫眼鏡の絵と、柄の先の Discord のアイコンを描く範囲。photo は写真を描いた範囲 */
+function magnifierLayout(m: LoadedMagnifier, photo: Rect) {
   const unit = (photo.w + photo.h) / MAGNIFIER_BASE_SIZE;
-  for (const { mark, art, discordIcon } of loaded) {
-    const shape = discordIcon ? PLAIN_MAGNIFIER : CHARACTER_MAGNIFIER;
-    const w = shape.width * unit * MAGNIFIER_SCALES[mark.point.size];
-    const h = w / shape.aspect;
-    // レンズの真ん中を、置いた場所に合わせる
-    const x = photo.x + mark.point.x * photo.w - w * shape.lensX;
-    const y = photo.y + mark.point.y * photo.h - h * shape.lensY;
+  const shape = m.discordIcon ? PLAIN_MAGNIFIER : CHARACTER_MAGNIFIER;
+  const w = shape.width * unit * MAGNIFIER_SCALES[m.mark.point.size];
+  const h = w / shape.aspect;
+  // レンズの真ん中を、置いた場所に合わせる
+  const art: Rect = {
+    x: photo.x + m.mark.point.x * photo.w - w * shape.lensX,
+    y: photo.y + m.mark.point.y * photo.h - h * shape.lensY,
+    w,
+    h,
+  };
+  // 柄の先の左に、Discord のアイコンを小さく出す（小・中・大では大きさを変えない）
+  const icon: Rect | null = m.discordIcon
+    ? {
+        x:
+          art.x + w * PLAIN_MAGNIFIER.anchorX + PLAIN_MAGNIFIER.avatarDx * unit,
+        y: art.y + h + PLAIN_MAGNIFIER.avatarDy * unit,
+        w: PLAIN_MAGNIFIER.avatarSize * unit,
+        h: PLAIN_MAGNIFIER.avatarSize * unit,
+      }
+    : null;
+  return { unit, art, icon };
+}
+
+/**
+ * 写真と、写真からはみ出した虫眼鏡の絵を合わせた範囲（画面の fitMagnifiers と同じ。視点カードで、絵まで枠に収めるため）。
+ * 絵のまわりの白いふちと影のぶん、少し広げる
+ */
+export function magnifiersBounds(
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+): Rect {
+  let left = photo.x;
+  let top = photo.y;
+  let right = photo.x + photo.w;
+  let bottom = photo.y + photo.h;
+  for (const m of loaded) {
+    const { unit, art, icon } = magnifierLayout(m, photo);
+    const edge = 3 * unit;
+    for (const r of icon ? [art, icon] : [art]) {
+      left = Math.min(left, r.x - edge);
+      top = Math.min(top, r.y - edge);
+      right = Math.max(right, r.x + r.w + edge);
+      bottom = Math.max(bottom, r.y + r.h + edge);
+    }
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/**
+ * 虫眼鏡の絵が写真からはみ出しているときに、写真の上下左右に空ける余白の幅（photo と同じ単位）。
+ * いちばん大きくはみ出した向きの幅に、上下左右をそろえる（写真が片寄って見えないように）。はみ出していなければ 0
+ */
+export function magnifiersMargin(
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+): number {
+  const out = magnifiersBounds(loaded, photo);
+  return Math.max(
+    0,
+    photo.x - out.x,
+    photo.y - out.y,
+    out.x + out.w - (photo.x + photo.w),
+    out.y + out.h - (photo.y + photo.h),
+  );
+}
+
+/** 読み込んだ虫眼鏡を、写真の上に描く。photo は写真を描いた範囲 */
+export function drawLoadedMagnifiers(
+  ctx: CanvasRenderingContext2D,
+  loaded: readonly LoadedMagnifier[],
+  photo: Rect,
+) {
+  for (const m of loaded) {
+    const { unit, art, icon } = magnifierLayout(m, photo);
     drawWithEdge(ctx, unit, () => {
-      ctx.drawImage(art, x, y, w, h);
-      if (discordIcon) {
-        // 柄の先の左に、Discord のアイコンを小さく出す（小・中・大では大きさを変えない）
-        drawAvatar(
-          ctx,
-          discordIcon,
-          x + w * PLAIN_MAGNIFIER.anchorX + PLAIN_MAGNIFIER.avatarDx * unit,
-          y + h + PLAIN_MAGNIFIER.avatarDy * unit,
-          PLAIN_MAGNIFIER.avatarSize * unit,
-        );
+      ctx.drawImage(m.art, art.x, art.y, art.w, art.h);
+      if (m.discordIcon && icon) {
+        drawAvatar(ctx, m.discordIcon, icon.x, icon.y, icon.w);
       }
     });
   }
+}
+
+/**
+ * 写真の上に虫眼鏡を描く。photo は写真を描いた範囲。
+ * 大きさは、画面と同じく写真の幅と高さから決める（どの大きさの画像でも、写真に対して同じ大きさになる）
+ */
+export async function drawMagnifiers(
+  ctx: CanvasRenderingContext2D,
+  marks: readonly MagnifierMark[],
+  photo: Rect,
+) {
+  drawLoadedMagnifiers(ctx, await loadMagnifiers(marks), photo);
 }
 
 /** canvas を JPEG にする */
@@ -203,15 +281,31 @@ export async function composeMagnifierPhoto(
   photoUrl: string,
   marks: readonly MagnifierMark[],
 ): Promise<Blob> {
-  const photo = await loadImage(photoUrl);
-  const { canvas, ctx } = createCanvas(photo.naturalWidth, photo.naturalHeight);
-  ctx.drawImage(photo, 0, 0);
-  await drawMagnifiers(ctx, marks, {
-    x: 0,
-    y: 0,
-    w: canvas.width,
-    h: canvas.height,
-  });
+  const [photo, loaded] = await Promise.all([
+    loadImage(photoUrl),
+    loadMagnifiers(marks),
+  ]);
+  const w = photo.naturalWidth;
+  const h = photo.naturalHeight;
+  // 虫眼鏡の絵が写真からはみ出していれば、上下左右に同じ幅の余白を足して、絵が切れないようにする（視点カードと同じ）。
+  // サーバーは長い辺が PHOTO_MAX_LONG_SIDE までの画像しか受け付けないので、超えたら全体を縮める
+  const margin = magnifiersMargin(loaded, { x: 0, y: 0, w, h });
+  const k = Math.min(1, PHOTO_MAX_LONG_SIDE / (Math.max(w, h) + margin * 2));
+  const { canvas, ctx } = createCanvas(
+    Math.min(PHOTO_MAX_LONG_SIDE, (w + margin * 2) * k),
+    Math.min(PHOTO_MAX_LONG_SIDE, (h + margin * 2) * k),
+  );
+  if (margin > 0) {
+    // 余白は、画面の写真の枠と同じ色にする（高コントラストモードでも、ふつうの色のまま。視点カードと同じく :root から読む）
+    ctx.fillStyle =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--photo-bg")
+        .trim() || "#ebe7df";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const rect = { x: margin * k, y: margin * k, w: w * k, h: h * k };
+  ctx.drawImage(photo, rect.x, rect.y, rect.w, rect.h);
+  drawLoadedMagnifiers(ctx, loaded, rect);
   // 写真を送るときと同じ画質にする（大きさの上限 PHOTO_MAX_BYTES に収まるように）
   return canvasToJpeg(canvas, PHOTO_QUALITY);
 }

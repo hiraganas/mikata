@@ -306,6 +306,8 @@ export function Result({ room, roomState, connected, send }: Props) {
                   postId={photo.id}
                   alt={`${i + 1} 枚目の写真`}
                   className="result"
+                  fitMagnifiers
+                  expandable
                 >
                   {photo.comments.map(
                     (c) =>

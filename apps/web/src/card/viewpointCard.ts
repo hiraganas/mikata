@@ -5,10 +5,12 @@ import {
   canvasToJpeg,
   createCanvas,
   drawAvatar,
-  drawMagnifiers,
+  drawLoadedMagnifiers,
   loadAvatar,
   loadImage,
+  loadMagnifiers,
   type MagnifierMark,
+  magnifiersMargin,
   type Rect,
 } from "../photo/drawImage";
 import { type CardSize, cardColumns, cardDateText } from "./cardLayout";
@@ -387,7 +389,7 @@ function drawCardFrame(
 
 /**
  * 写真（切り取らず、枠の真ん中に置く）と虫眼鏡を、frame の枠の中に描く。
- * 虫眼鏡は、画面と同じく写真の枠からはみ出した分を切る
+ * 写真からはみ出した虫眼鏡の絵まで、全部が枠に収まるようにする（画面の fitMagnifiers と同じ）
  */
 async function drawPhoto(
   ctx: CanvasRenderingContext2D,
@@ -403,19 +405,31 @@ async function drawPhoto(
   ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
   const w = Math.min(frame.w, frame.h * card.ratio);
   const h = w / card.ratio;
-  const photoRect = {
-    x: frame.x + (frame.w - w) / 2,
-    y: frame.y + (frame.h - h) / 2,
-    w,
-    h,
-  };
-  ctx.drawImage(card.photo, photoRect.x, photoRect.y, w, h);
   const marks: MagnifierMark[] = card.data.comments.flatMap((c) =>
     c.point && c.showMagnifier
       ? [{ point: c.point, avatar: c.avatar, avatarUrl: c.avatarUrl }]
       : [],
   );
-  await drawMagnifiers(ctx, marks, photoRect);
+  const loaded = await loadMagnifiers(marks);
+  // はみ出していれば写真を小さくし、写真のまわりに余白を空けて、枠の真ん中に置く。
+  // 余白は、絵がいちばん大きくはみ出した向きの幅に合わせて、上下左右とも同じにする（写真が片寄って見えないように）。
+  // 虫眼鏡の大きさは写真の大きさに合わせて変わるので、写真と一緒に同じ割合で小さくなる
+  const margin = magnifiersMargin(loaded, { x: 0, y: 0, w, h });
+  const bounds = {
+    x: -margin,
+    y: -margin,
+    w: w + margin * 2,
+    h: h + margin * 2,
+  };
+  const fit = Math.min(1, frame.w / bounds.w, frame.h / bounds.h);
+  const photoRect = {
+    x: frame.x + (frame.w - bounds.w * fit) / 2 - bounds.x * fit,
+    y: frame.y + (frame.h - bounds.h * fit) / 2 - bounds.y * fit,
+    w: w * fit,
+    h: h * fit,
+  };
+  ctx.drawImage(card.photo, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  drawLoadedMagnifiers(ctx, loaded, photoRect);
   ctx.restore();
 }
 

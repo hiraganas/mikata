@@ -1,0 +1,73 @@
+/* 写真を画面いっぱいに出す（photo/PhotoViewer.tsx）。
+   ノッチ・ホームバーや、Discord のアクティビティで重なる Discord の UI に重ならないよう、--sait などの内側に出す */
+.photo-viewer {
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: calc(16px + var(--sait)) calc(16px + var(--sair))
+    calc(16px + var(--saib)) calc(16px + var(--sail));
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* [open] を付けるのは、閉じているときの display: none（ブラウザの標準）を消さないため */
+.photo-viewer[open] {
+  display: flex;
+  animation: photo-viewer-in 0.2s ease-out;
+}
+
+/* 後ろを暗くする。急に暗くならないよう、ふわっと出す（点滅や強い反転はしない） */
+.photo-viewer::backdrop {
+  background: rgb(0 0 0 / 0.75);
+  animation: photo-viewer-in 0.2s ease-out;
+}
+
+@keyframes photo-viewer-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-viewer[open],
+  .photo-viewer::backdrop {
+    animation: none;
+  }
+}
+
+/* 画面いっぱいの写真の枠。枠の色は付けず、写真の外は後ろの暗いところに見せる */
+.room-photo.viewer {
+  flex: 1;
+  height: auto;
+  background: transparent;
+}
+
+.room-photo.viewer .room-photo-message {
+  color: #fff;
+}
+
+.photo-viewer-close {
+  position: absolute;
+  top: calc(12px + var(--sait));
+  right: calc(12px + var(--sair));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .photo-viewer-close:hover {
+    background: rgb(0 0 0 / 0.7);
+  }
+}

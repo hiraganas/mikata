@@ -188,6 +188,7 @@ function PostingForm({
             postId={myPost.id}
             alt="いま投稿している写真"
             className="small"
+            expandable
           />
           <p className="hint">
             新しい写真を選ばなければ、この写真のまま投稿します
@@ -310,6 +311,7 @@ function PostingWait({
               postId={myPost.id}
               alt="あなたの写真"
               className="small"
+              expandable
             />
             <p className="hint with-icon">
               <Lock size={14} aria-hidden="true" />

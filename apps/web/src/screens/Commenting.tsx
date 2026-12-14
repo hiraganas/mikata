@@ -219,6 +219,7 @@ function CommentingForm({
             alt={`${i + 1} 枚目の写真`}
             className={part ? "fill picking" : "fill"}
             onPick={part ? (p) => update({ point: p }) : undefined}
+            pickedPoint={point}
             // 指・カーソルは柄の先をつかみ、置く場所はレンズの真ん中にする（Discord のアイコンがある人は、虫眼鏡だけの絵）
             pickOffset={tipToLens(!!me?.avatarUrl, size)}
             pickLabel="写真の気になったところに虫眼鏡を置く"
@@ -369,6 +370,7 @@ function CommentingWait({
                     postId={photo.id}
                     alt={`${i + 1} 枚目の写真`}
                     className="thumb"
+                    expandable
                   >
                     {mine?.point && (
                       <Magnifier
