@@ -350,13 +350,24 @@ Discord のボイスチャンネル（VC）で、アクティビティとして�
 
 リント・フォーマットは Biome で行う。設定はルートの `biome.json`。Markdown（`CLAUDE.md` や `docs/` など）は対象外にしている。
 
-PR と `main` への push のたびに、GitHub Actions（`.github/workflows/ci.yml`）が型チェック・テスト・Biome のチェック（`biome ci`）・ビルドを実行する。CI（`check`）が通らない PR は `main` にマージできない。PR を出す前に `pnpm typecheck`・`pnpm test`・`pnpm lint` を通しておく。
+PR と `main` への push のたびに、GitHub Actions（`.github/workflows/ci.yml`）が型チェック・テスト・Biome のチェック（`biome ci`）・ビルドを実行する。CI（`check`）が通らない PR は、`develop` にも `main` にもマージできない。PR を出す前に `pnpm typecheck`・`pnpm test`・`pnpm lint` を通しておく。
 
-`main` の取り込みとマージ:
+ブランチの流れ（決定）:
 
-- **`main` を pull したら、`pnpm install` を実行する。** ほかの PR で依存パッケージが増えていると、入れ直さないと型チェックやテストが動かない。
+`develop` に変更をためていき、区切りのよいところで `main` に入れて、バージョンを上げる。`main` に入ると本番にデプロイされるので、`main` に入れることをバージョンアップとそろえるため。
+
+- **作業ブランチは、毎回 `develop` から作り、PR のマージ先も `develop` にする**（`gh pr create --base develop`。GitHub の既定のブランチは `main` なので、指定しないと `main` 向きになる）。ほかの作業ブランチからは作らない（元のブランチを消したときに、PR が閉じてしまうため）。
+- **`main` に入れるのは、バージョンを上げるときだけ。** 手順は [docs/setup.md](docs/setup.md) の「新しいバージョンを出す」。番号は、機能を足したら `1.1`、直しただけなら `1.0.1` のように上げる。
+- **`develop` から `main` への PR は、「Create a merge commit」でマージする。** Squash や Rebase にすると、`develop` と `main` の履歴がずれて、次から衝突しやすくなるため。
+- **本番の不具合を急いで直すときだけ、`main` から `fix/` のブランチを作り、`main` に入れる。** このときもバージョンを上げる。そのあと、`main` から `develop` への PR を作り、`develop` にも取り込む（これも「Create a merge commit」で）。忘れると、次のバージョンで不具合が戻る。
+- **`develop` は消さない。** `main` と同じく、削除・直接の push・強制 push を、GitHub の設定（Rulesets）で止めている。
+
+`develop` の取り込みとマージ:
+
+- **`develop` を pull したら、`pnpm install` を実行する。** ほかの PR で依存パッケージが増えていると、入れ直さないと型チェックやテストが動かない。
 - **`pnpm-lock.yaml` が衝突したら、手で直さない。** 先に `package.json` の衝突を直してから `pnpm install` を実行すると、pnpm が `pnpm-lock.yaml` の衝突を直す。直った `pnpm-lock.yaml` をコミットする。
-- **マージする前に、`main` を取り込み直して CI を通す。** PR の CI は、PR を出したときの `main` で動いている。そのあとほかの PR が `main` に入っていたら、GitHub の「Update branch」（または手元で `main` を取り込んで push）で取り込み直し、CI が通ってからマージする。`main` に入ったものはそのまま本番にデプロイされるので、組み合わせて壊れたものを `main` に入れない。
+- **マージする前に、`develop` を取り込み直して CI を通す。** PR の CI は、PR を出したときの `develop` で動いている。そのあとほかの PR が `develop` に入っていたら、GitHub の「Update branch」（または手元で `develop` を取り込んで push）で取り込み直し、CI が通ってからマージする。
+- **`develop` は本番にデプロイされないので、`main` に入れる前に、手元で `develop` を動かして確かめる。** `main` に入ったものはそのまま本番にデプロイされるため。
 
 デプロイ:
 
@@ -395,7 +406,7 @@ biome.json           リント・フォーマット（Biome）の設定
 
 - **TODO になっている仕様は勝手に決めない。** 実装中に必要になったら、止めて質問する。先に進める必要があるときは、仮の値を定数にまとめ、仮であることを PR の説明に書く。
 - チームは日本語で作業する。Issue・PR の説明・README は日本語で書く。
-- 作業は GitHub Issue で管理する。ブランチ名は `<接頭辞>/<Issue番号>-<短い説明>`（例: `feat/5-edit-issue-templates`）とし、PR を通して `main` に入れる。`main` に直接 push しない。
+- 作業は GitHub Issue で管理する。ブランチ名は `<接頭辞>/<Issue番号>-<短い説明>`（例: `feat/5-edit-issue-templates`）とし、PR を通して `develop` に入れる（上の「ブランチの流れ」）。`develop` と `main` に直接 push しない。
 - ブランチの接頭辞は、変更の内容に合わせて選ぶ。どれにも当てはまらないときは `chore/` にする。
   - `feat/`: 機能の追加・変更
   - `fix/`: バグ修正
@@ -405,6 +416,7 @@ biome.json           リント・フォーマット（Biome）の設定
   - `ci/`: GitHub Actions など CI の設定
   - `chore/`: 上のどれにも当てはまらない変更（依存の更新、設定ファイル、テンプレートなど）
 - PR は `.github/pull_request_template.md` に沿って書く: 概要 / 関連Issue（`closes #N`）/ 変更内容 / レビューしてほしいところ。
+  - `closes #N` で Issue が自動で閉じるのは、`main` に入る PR だけ。`develop` への PR にも書いておき、`develop` から `main` への PR の説明に、そのバージョンに入る分をまとめて書く。
 - Issue テンプレートは `.github/ISSUE_TEMPLATE/` にある。
   - `feature.md`（ラベルは付けない）: 概要、制作範囲のチェックリスト、完了の条件、備考（全体の計画・親 Issue・依存）。
   - `bug_report.md`（ラベル `bug`）。
@@ -420,5 +432,15 @@ biome.json           リント・フォーマット（Biome）の設定
   - ライセンスがほかのファイル（`NOTICE` など）も一緒に配ることを求めていれば、その中身も載せる。LGPL のように、元のソースコードの入手先を示すことを求めるものは、入手先も書く（例: `libheif-js` の節）。
 - **集める情報・見える人・消す時期を変えたら、プライバシーポリシー（`apps/web/src/layout/PrivacyPolicy.tsx`）も同じ PR で直す。** 最終更新日も書き換える（Discord では、もう一度同意を求めることになる。上の「利用規約」）。トップ画面の右下のメニューの「プライバシーポリシー」から読める。
 - **テストは Vitest で書く。** 対象は、`packages/shared` のスキーマや、部屋の状態を受け取る人ごとに絞る関数のような、入力と出力だけで確かめられる関数。画面のテストと E2E テストは、MVP では書かない。テストは `pnpm test` で実行でき、CI でも動く。
-- **コミットメッセージは `<種類>: <何をしたかを日本語で>` と書く。** 種類はブランチの接頭辞と同じ（`feat`・`fix`・`docs`・`refactor`・`test`・`ci`・`chore`）。例: `feat: コメントを 30 文字までにする`。
+- **コミットメッセージと PR のタイトルは `<種類>(<scope>): <何をしたかを日本語で>` と書く。** 例: `feat(game): コメントを 30 文字までにする`。種類はブランチの接頭辞と同じ（`feat`・`fix`・`docs`・`refactor`・`test`・`ci`・`chore`）。ブランチ名には scope を入れない。
+  - scope は、変えた機能を次から 1 つだけ選ぶ。パッケージ（`web`・`worker`）で分けないのは、1 つの変更が画面とサーバーにまたがることが多いため。
+    - `room`: 部屋の作成・参加・退出・再接続・キック
+    - `lobby`: 待機画面
+    - `game`: 投稿・コメント・共有
+    - `result`: ふりかえり・視点カード
+    - `discord`: Discord Activity だけに関わるもの（Discord の待機画面だけの変更も）
+    - `app`: トップ画面・設定・PWA など、アプリ全体
+    - `release`: バージョン・変更内容のお知らせ・デプロイ
+    - `deps`: 依存パッケージの更新
+  - 迷ったら、使う人から見てどこが変わるかで選ぶ。どれにも当てはまらなければ、scope を書かない（例: `docs: 作業の流れを書く`）。
 - **コード内のコメントは日本語で書く。**
