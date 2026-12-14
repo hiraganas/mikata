@@ -10,6 +10,7 @@ const player = (id: string, isHost = false): Player => ({
   avatarUrl: null,
   connected: true,
   done: false,
+  commentingPhoto: null,
 });
 
 const ids = (players: Player[]) => players.map((p) => p.id);
