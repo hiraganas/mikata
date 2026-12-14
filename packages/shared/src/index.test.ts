@@ -268,6 +268,12 @@ describe("ClientMessageSchema", () => {
     expect(ClientMessageSchema.safeParse(message).success).toBe(false);
   });
 
+  it("キックは、再参加を許可しないかを指定しなければ、許可する", () => {
+    expect(ClientMessageSchema.parse({ type: "kick", playerId: "p2" })).toEqual(
+      { type: "kick", playerId: "p2", ban: false },
+    );
+  });
+
   // 大きさを選べるようにする前の画面（開いたままのタブ）から届いても、コメントできるようにする
   it("虫眼鏡の大きさがなければ、中にする", () => {
     const parsed = ClientMessageSchema.parse({

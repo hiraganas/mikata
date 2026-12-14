@@ -24,7 +24,7 @@ export function ConsentDialog({ onAgree }: Props) {
       </p>
       <div className="consent-checks">
         {/* リンクを押しても、チェックは切り替わらない（ラベルの中のボタンを押したときは、チェックボックスに届かない） */}
-        <label className="consent-check">
+        <label className="check-row">
           <input
             type="checkbox"
             checked={terms}
@@ -35,7 +35,7 @@ export function ConsentDialog({ onAgree }: Props) {
             に同意
           </span>
         </label>
-        <label className="consent-check">
+        <label className="check-row">
           <input
             type="checkbox"
             checked={privacy}

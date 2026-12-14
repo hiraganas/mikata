@@ -60,8 +60,8 @@ type Props = {
   onRename: (name: PlayerName) => void;
   /** ホストが、ほかの参加者にホストを譲る */
   onTransferHost: (playerId: PlayerId) => void;
-  /** ホストが、ほかの参加者（か観戦者）を部屋から外す */
-  onKick: (playerId: PlayerId) => void;
+  /** ホストが、ほかの参加者（か観戦者）を部屋から外す。ban なら、もう一度入れないようにする */
+  onKick: (playerId: PlayerId, ban: boolean) => void;
   /** 観戦から参加に移る（部屋がいっぱいなら、参加を希望する） */
   onPlay: () => void;
   /** 参加から観戦に移る（参加を希望していたら、取り消す） */

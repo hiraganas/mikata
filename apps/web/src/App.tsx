@@ -326,7 +326,9 @@ export function App() {
                   onTransferHost={(playerId) =>
                     send({ type: "transferHost", playerId })
                   }
-                  onKick={(playerId) => send({ type: "kick", playerId })}
+                  onKick={(playerId, ban) =>
+                    send({ type: "kick", playerId, ban })
+                  }
                 />
               ) : null}
               <SettingsButton />
@@ -500,7 +502,7 @@ function PhaseScreen({
           onTransferHost={(playerId) =>
             send({ type: "transferHost", playerId })
           }
-          onKick={(playerId) => send({ type: "kick", playerId })}
+          onKick={(playerId, ban) => send({ type: "kick", playerId, ban })}
           onPlay={() => send({ type: "play" })}
           onWatch={() => send({ type: "watch" })}
           onSetMode={(mode) => send({ type: "setMode", mode })}

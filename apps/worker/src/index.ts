@@ -74,6 +74,7 @@ const TOO_MANY_REQUESTS =
 const JOIN_FAILURE_MESSAGES: Record<JoinFailure, string> = {
   full: `この部屋はいっぱいです（${ROOM_CAPACITY} 人まで）`,
   started: "この部屋はもう始まっています",
+  banned: "ホストが再参加を許可していないため、この部屋には入れません",
 };
 
 /** 送りすぎのときのレスポンス。回数は 1 分ごとに数えるので、1 分待てば受け付ける */
@@ -193,6 +194,7 @@ app.post("/api/rooms", async (c) => {
     roomId,
     body.name,
     true,
+    body.clientId ?? null,
   );
   if (!result.ok) {
     return c.json(error("部屋を作れませんでした"), 500);
@@ -221,6 +223,7 @@ app.post("/api/rooms/:roomId/players", async (c) => {
     room.roomId,
     body.name,
     false,
+    body.clientId ?? null,
   );
   if (!result.ok) {
     return c.json(error(JOIN_FAILURE_MESSAGES[result.reason]), 409);
@@ -438,7 +441,10 @@ app.post("/api/discord/rooms", async (c) => {
       // VC のチャットに送れるのは、サーバーのチャンネル（gc）だけ。DM・グループ DM の通話（pc）では送れない
       canPost: instance.location.kind === "gc" && guildId !== null,
     });
-    return c.json(joined satisfies JoinResponse, 201);
+    if (!joined.ok) {
+      return c.json(error(JOIN_FAILURE_MESSAGES[joined.reason]), 409);
+    }
+    return c.json(joined.value satisfies JoinResponse, 201);
   } catch (e) {
     console.error(e);
     if (e instanceof DiscordApiError && e.status === 401) {

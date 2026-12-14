@@ -1,4 +1,9 @@
-import { JoinResponseSchema, type RoomId } from "@repo/shared";
+import {
+  type ClientId,
+  ClientIdSchema,
+  JoinResponseSchema,
+  type RoomId,
+} from "@repo/shared";
 import type { Room } from "./room";
 
 // 参加者 ID とトークンを、ルーム ID ごとにブラウザに保存する（apps/web/CLAUDE.md の「参加者の情報の保存」）。
@@ -63,6 +68,33 @@ export function clearSession(roomId: RoomId) {
     s.removeItem(sessionKey(roomId));
     if (s.getItem(CURRENT_ROOM_KEY) === roomId) s.removeItem(CURRENT_ROOM_KEY);
   });
+}
+
+/** ブラウザごとの ID */
+const CLIENT_ID_KEY = "mikata:client-id";
+/** このページで使う ID。保存できないブラウザでも、ページを開いているあいだは同じ ID にする */
+let clientId: ClientId | null = null;
+
+/**
+ * ブラウザごとの ID（乱数）。部屋を作る・参加するときに送る。
+ * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないために使う。
+ * はじめて使うときに作り、部屋から出ても消さない（消すと、もう一度入れてしまうため）
+ */
+export function loadClientId(): ClientId {
+  if (clientId) return clientId;
+  let saved: string | null = null;
+  tryStorage((s) => {
+    saved = s.getItem(CLIENT_ID_KEY);
+  });
+  const result = ClientIdSchema.safeParse(saved);
+  const id = result.success
+    ? result.data
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+  if (!result.success) tryStorage((s) => s.setItem(CLIENT_ID_KEY, id));
+  clientId = id;
+  return id;
 }
 
 /** 最後に使った名前。部屋を作る・参加するときの名前の欄に、はじめから入れておく（部屋から抜けて入り直すときに、入れ直さなくてよいように） */
