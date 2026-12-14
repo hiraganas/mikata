@@ -291,7 +291,13 @@ export function App() {
           // 全員を待機画面に戻してモードを選び直せるようにする（ふりかえりには「ルームに戻る」がある）
           leading={
             <>
-              {!IN_DISCORD && <ExitButton phase={phase} onExit={exit} />}
+              {!IN_DISCORD && (
+                <ExitButton
+                  phase={phase}
+                  watching={roomState?.watching ?? false}
+                  onExit={exit}
+                />
+              )}
               {isHost &&
                 (phase === "posting" ||
                   phase === "commenting" ||
@@ -470,11 +476,9 @@ function PhaseScreen({
   onAddDiscordBot,
 }: PhaseScreenProps) {
   const mode = roomState?.mode ?? "casual";
-  // 観戦している人（Discord でゲームの途中に開いた人）は、ひっくり返しが始まるまで待つ
-  if (
-    roomState?.watching &&
-    (phase === "lobby" || phase === "posting" || phase === "commenting")
-  ) {
+  // 観戦している人は、ゲームが始まったら、ひっくり返しが始まるまで待つ
+  // （待機画面はほかの人と同じものを出し、参加に切り替えられるようにする）
+  if (roomState?.watching && (phase === "posting" || phase === "commenting")) {
     return <Watching roomState={roomState} />;
   }
   switch (phase) {
@@ -497,6 +501,8 @@ function PhaseScreen({
             send({ type: "transferHost", playerId })
           }
           onKick={(playerId) => send({ type: "kick", playerId })}
+          onPlay={() => send({ type: "play" })}
+          onWatch={() => send({ type: "watch" })}
           onSetMode={(mode) => send({ type: "setMode", mode })}
           onSetPromptStyle={(style) => send({ type: "setPromptStyle", style })}
           onSetCustomPrompt={(text) => send({ type: "setCustomPrompt", text })}

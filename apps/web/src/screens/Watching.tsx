@@ -1,4 +1,4 @@
-import { DISCORD_ROOM_CAPACITY, type RoomState } from "@repo/shared";
+import type { RoomState } from "@repo/shared";
 import { Eye } from "lucide-react";
 import { Screen } from "../layout/Screen";
 import { PHASE_LABELS } from "../phases";
@@ -8,25 +8,24 @@ type Props = {
   roomState: RoomState;
 };
 
+/** 観戦している人に出す、次のゲームの説明。参加を希望していれば次のゲームから参加者になり、していなければ観戦のまま */
+export const nextGameNote = (roomState: RoomState): string =>
+  roomState.watchers.some((w) => w.waiting)
+    ? "空きがあれば、次のゲームから参加できます。"
+    : "待機画面に戻ったら、参加に切り替えられます。";
+
 /**
- * 観戦している人（Discord でゲームの途中に開いた人と、部屋がいっぱいで入れなかった人）が、
- * 待っているあいだの画面。ひっくり返しが始まったら Reveal を観戦し、次のゲームが始まるときに参加者になる
+ * 観戦している人が、投稿とコメントのあいだに待つ画面。ひっくり返しが始まったら Reveal を観戦する。
+ * 待機中は、ほかの人と同じ待機画面（Lobby）を出す
  */
 export function Watching({ roomState }: Props) {
-  const full = roomState.phase === "lobby";
   return (
     <Screen>
       <div className="watching">
         <Eye className="watching-icon" aria-hidden="true" />
-        <h1>
-          {full
-            ? `この部屋はいっぱいです（${DISCORD_ROOM_CAPACITY} 人まで）`
-            : `いまゲーム中です（${PHASE_LABELS[roomState.phase]}）`}
-        </h1>
+        <h1>いまゲーム中です（{PHASE_LABELS[roomState.phase]}）</h1>
         <p className="lead">
-          {full
-            ? "空きができたら、自動で入ります。"
-            : "共有が始まったら、見られます。次のゲームから参加できます。"}
+          共有が始まったら、見られます。{nextGameNote(roomState)}
         </p>
       </div>
     </Screen>

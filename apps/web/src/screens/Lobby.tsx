@@ -12,11 +12,15 @@ import {
   type RoomState,
 } from "@repo/shared";
 import {
+  ArrowDown,
+  ArrowUp,
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   Eye,
   EyeOff,
+  Hourglass,
   Link,
   Share,
 } from "lucide-react";
@@ -56,8 +60,12 @@ type Props = {
   onRename: (name: PlayerName) => void;
   /** ホストが、ほかの参加者にホストを譲る */
   onTransferHost: (playerId: PlayerId) => void;
-  /** ホストが、ほかの参加者を部屋から外す */
+  /** ホストが、ほかの参加者（か観戦者）を部屋から外す */
   onKick: (playerId: PlayerId) => void;
+  /** 観戦から参加に移る（部屋がいっぱいなら、参加を希望する） */
+  onPlay: () => void;
+  /** 参加から観戦に移る（参加を希望していたら、取り消す） */
+  onWatch: () => void;
   /** ホストが、モードを選ぶ */
   onSetMode: (mode: Mode) => void;
   /** ホストが、お題の出し方を選ぶ */
@@ -108,6 +116,8 @@ export function Lobby({
   onSetChannelPost,
   onAddDiscordBot,
   onCheckDiscordBot,
+  onPlay,
+  onWatch,
 }: Props) {
   const discordRoom = isDiscordRoom(room);
   // モードとお題の出し方はサーバーが持ち、ホストが切り替えると全員の画面がそろって変わる
@@ -117,6 +127,13 @@ export function Lobby({
   const members = hostFirst(roomState?.players ?? []);
   const isHost = members.some((m) => m.id === room.playerId && m.isHost);
   const capacity = discordRoom ? DISCORD_ROOM_CAPACITY : ROOM_CAPACITY;
+  const watchers = roomState?.watchers ?? [];
+  const watching = roomState?.watching ?? false;
+  // 人数の数え方。鳥のアバターに合わせて「羽」で数える。Discord では Discord のアイコンを出すので「人」のまま
+  const counter = discordRoom ? "人" : "羽";
+  const full = members.length >= capacity;
+  // 部屋がいっぱいで、自分が参加を希望して待っているか
+  const waiting = watchers.some((w) => w.id === room.playerId && w.waiting);
   const slots = Array.from({ length: capacity }, (_, i) => members[i]);
   const customPrompt = useCustomPromptDraft(
     roomState?.customPrompt ?? null,
@@ -189,7 +206,9 @@ export function Lobby({
         ) : (
           // ホストでない人の画面でも、同じ大きさにしてそろえる
           <button type="button" className="btn start-button" disabled>
-            ホストが始めるのを待っています
+            {roomState && members.length === 0
+              ? "参加する人を待っています"
+              : "ホストが始めるのを待っています"}
           </button>
         )
       }
@@ -354,65 +373,150 @@ export function Lobby({
           />
         </section>
 
-        <section className="card lobby-members" aria-labelledby="members-title">
-          <h2 id="members-title" className="card-title">
-            メンバー{" "}
-            <span className="count" aria-live="polite">
-              {/* 鳥のアバターに合わせて「羽」で数える。Discord では Discord のアイコンを出すので「人」のまま */}
-              {connected
-                ? `${members.length} / ${capacity} ${discordRoom ? "人" : "羽"}`
-                : "つないでいます…"}
-            </span>
-          </h2>
-          {/* 最大の人数ぶんの枠を、いつも同じ大きさで出す。空いている枠は「待機中」 */}
-          <ol className="members">
-            {slots.map((m, i) =>
-              m ? (
-                // 人の出入りで並びが変わっても、開いているメニューが別の人のものにならないよう、参加者 ID を key にする
-                <li
-                  key={m.id}
-                  className={m.id === room.playerId ? "member me" : "member"}
-                >
-                  <Avatar index={m.avatar} url={m.avatarUrl} />
-                  <span className="member-name">{m.name}</span>
-                  {/* スマホと PC の幅では、バッジはアイコンだけにする（文字は読み上げ用に残す。Lobby.css） */}
-                  <PlayerBadges player={m} isMe={m.id === room.playerId} />
-                  {/* 操作のボタンは、名前のすぐ右ではなく枠の右端に置く */}
-                  {m.id === room.playerId ? (
-                    <RenameButton name={m.name} onRename={onRename} />
-                  ) : (
-                    isHost && (
-                      <HostMenuButton
-                        player={m}
-                        discordRoom={discordRoom}
-                        onTransferHost={onTransferHost}
-                        onKick={onKick}
-                        phase="lobby"
-                        playerCount={members.length}
-                      />
-                    )
-                  )}
-                </li>
+        <div className="lobby-people">
+          <section
+            className="card lobby-members"
+            aria-labelledby="members-title"
+          >
+            <h2 id="members-title" className="card-title">
+              メンバー{" "}
+              <span className="count" aria-live="polite">
+                {connected
+                  ? `${members.length} / ${capacity} ${counter}`
+                  : "つないでいます…"}
+              </span>
+            </h2>
+            {/* 最大の人数ぶんの枠を、いつも同じ大きさで出す。空いている枠は「待機中」 */}
+            <ol className="members">
+              {slots.map((m, i) =>
+                m ? (
+                  // 人の出入りで並びが変わっても、開いているメニューが別の人のものにならないよう、参加者 ID を key にする
+                  <li
+                    key={m.id}
+                    className={m.id === room.playerId ? "member me" : "member"}
+                  >
+                    <Avatar index={m.avatar} url={m.avatarUrl} />
+                    <span className="member-name">{m.name}</span>
+                    {/* スマホと PC の幅では、バッジはアイコンだけにする（文字は読み上げ用に残す。Lobby.css） */}
+                    <PlayerBadges player={m} isMe={m.id === room.playerId} />
+                    {/* 操作のボタンは、名前のすぐ右ではなく枠の右端に置く */}
+                    {m.id === room.playerId ? (
+                      <RenameButton name={m.name} onRename={onRename} />
+                    ) : (
+                      isHost && (
+                        <HostMenuButton
+                          player={m}
+                          discordRoom={discordRoom}
+                          onTransferHost={onTransferHost}
+                          onKick={onKick}
+                          phase="lobby"
+                          playerCount={members.length}
+                        />
+                      )
+                    )}
+                  </li>
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 枠の位置そのものが key
+                  <li key={i} className="member empty">
+                    <WaitingAvatar />
+                    待機中…
+                  </li>
+                ),
+              )}
+            </ol>
+          </section>
+
+          {/* 参加と観戦の切り替え。いまいるほうのボタンは押せない */}
+          <div className="lobby-switch">
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={!connected || !watching}
+              // いっぱいのときは、押すたびに希望と取り消しを切り替える
+              aria-pressed={watching && full ? waiting : undefined}
+              title={waiting ? "もう一度押すと、希望を取り消します" : undefined}
+              onClick={waiting ? onWatch : onPlay}
+            >
+              {waiting ? (
+                <Check size={16} aria-hidden="true" />
               ) : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 枠の位置そのものが key
-                <li key={i} className="member empty">
-                  {/* 眠っている鳥の絵。大きさは、参加済みの人のアバター（.avatar）とそろえる */}
-                  <img
-                    src={waitingArt}
-                    alt=""
-                    aria-hidden="true"
-                    width={28}
-                    height={28}
-                    className="avatar"
-                    draggable={false}
-                  />
-                  待機中…
-                </li>
-              ),
+                <ArrowUp size={16} aria-hidden="true" />
+              )}
+              {waiting ? "参加を希望中" : full ? "参加を希望" : "参加"}
+            </button>
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={!connected || !roomState || watching}
+              onClick={onWatch}
+            >
+              <ArrowDown size={16} aria-hidden="true" />
+              観戦に移動
+            </button>
+          </div>
+
+          <section
+            className="card lobby-watchers"
+            aria-labelledby="watchers-title"
+          >
+            <h2 id="watchers-title" className="card-title">
+              観戦者{" "}
+              <span className="count" aria-live="polite">
+                {watchers.length > 0 && `${watchers.length} ${counter}`}
+              </span>
+            </h2>
+            {watchers.length === 0 ? (
+              <p className="watchers-empty">観戦者はいません</p>
+            ) : (
+              <ol className="members">
+                {watchers.map((w) => {
+                  const isMe = w.id === room.playerId;
+                  return (
+                    <li key={w.id} className={isMe ? "member me" : "member"}>
+                      <WaitingAvatar />
+                      <span className="member-name">{w.name}</span>
+                      {isMe && (
+                        <span className="badge muted me-badge">あなた</span>
+                      )}
+                      {w.waiting && (
+                        // 名前が切れないよう、アイコンだけにする
+                        <span className="badge" title="参加を希望しています">
+                          <Hourglass size={12} aria-hidden="true" />
+                          <span className="visually-hidden">参加を希望</span>
+                        </span>
+                      )}
+                      {isHost && (
+                        <HostMenuButton
+                          player={w}
+                          discordRoom={discordRoom}
+                          onKick={onKick}
+                          phase="lobby"
+                          playerCount={members.length}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
             )}
-          </ol>
-        </section>
+          </section>
+        </div>
       </div>
     </Screen>
+  );
+}
+
+/** 眠っている鳥の絵。空いている枠と、観戦している人に出す。大きさは、参加している人のアバター（.avatar）とそろえる */
+function WaitingAvatar() {
+  return (
+    <img
+      src={waitingArt}
+      alt=""
+      aria-hidden="true"
+      width={28}
+      height={28}
+      className="avatar"
+      draggable={false}
+    />
   );
 }

@@ -21,7 +21,7 @@ type Props = {
   players: readonly Player[];
   /** 自分の参加者 ID */
   myId: PlayerId;
-  /** 自分が観戦しているか（Discord で、ゲームの途中に開いた人など） */
+  /** 自分が観戦しているか（待機画面で観戦に移った人と、Discord でゲームの途中に開いた人など） */
   watching: boolean;
   /** 一覧の上に出すルーム ID。Discord の部屋には人に教えるルーム ID がないので null */
   roomId: string | null;
@@ -225,7 +225,7 @@ export function MembersButton({
               </li>
             ))}
           </ol>
-          {/* 観戦している人は players に入らない。ほかの観戦者はサーバーが送らないので、自分のことだけ出す */}
+          {/* 観戦している人は players に入らない。ほかの観戦者は、ゲーム中はサーバーが送らないので、自分のことだけ出す */}
           {watching && (
             <p className="members-panel-watching">
               <Eye size={16} aria-hidden="true" />

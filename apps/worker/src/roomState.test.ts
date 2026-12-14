@@ -39,6 +39,10 @@ const base: RoomData = {
     },
   ],
   leftPlayers: [],
+  watchers: [
+    { id: "w1", name: "観戦-そら", waiting: true },
+    { id: "w2", name: "観戦-りく", waiting: false },
+  ],
   connectedIds: new Set(["p1", "p3"]),
   step: 0,
   deadline: null,
@@ -512,7 +516,7 @@ describe("roomStateFor: ひっくり返し・結果のあいだに抜けた人�
   });
 });
 
-describe("roomStateFor: 観戦している人（Discord でゲームの途中に開いた人）", () => {
+describe("roomStateFor: 観戦している人", () => {
   // 参加者ではない人
   const watcher = "w1";
 
@@ -520,6 +524,20 @@ describe("roomStateFor: 観戦している人（Discord でゲームの途中に
     expect(stateFor(watcher, {}).watching).toBe(true);
     expect(stateFor("p1", {}).watching).toBe(false);
   });
+
+  it("lobby: 観戦している人を、参加を希望しているかと一緒に、全員に送る", () => {
+    for (const viewer of ["p1", "p2", watcher, "w2"]) {
+      expect(stateFor(viewer, {}).watchers).toEqual(base.watchers);
+    }
+  });
+
+  it.each(["posting", "commenting", "reveal", "result"] as const)(
+    "%s: 観戦している人は、自分のことだけを受け取る",
+    (phase) => {
+      expect(stateFor("p1", { phase }).watchers).toEqual([]);
+      expect(stateFor(watcher, { phase }).watchers).toEqual([base.watchers[0]]);
+    },
+  );
 
   it.each(["lobby", "posting", "commenting"] as const)(
     "%s: 写真を送らない",

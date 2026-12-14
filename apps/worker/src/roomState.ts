@@ -12,6 +12,7 @@ import {
   type RevealCursor,
   type RoomId,
   type RoomState,
+  type Watcher,
 } from "@repo/shared";
 import { commentsOnPhoto, leavesOnDisconnect, postingPlayerIds } from "./game";
 
@@ -66,6 +67,8 @@ export type RoomData = {
   players: PlayerRow[];
   /** ひっくり返し・結果のあいだに抜けた人。写真とコメントを残すので、撮った人・書いた人として出す */
   leftPlayers: LeftPlayerRow[];
+  /** 観戦している人。観戦を始めた順 */
+  watchers: readonly Watcher[];
   /** いま WebSocket がつながっている参加者 */
   connectedIds: ReadonlySet<PlayerId>;
   step: number;
@@ -95,7 +98,7 @@ export type RoomData = {
  * - 「！」は、数と、自分がつけたかだけを送る。誰がつけたかは送らない
  * - 自分の写真は、自分の commenting には出さない（アイデアハックでは、ホストの写真 1 枚に、ホストもコメントするので出す）
  * - ホストが書いたお題は、lobby ではホストにだけ送る（ほかの人には posting で初めて見せる）
- * viewerId が参加者でなければ、観戦している人（Discord でゲームの途中に開いた人）として作る。
+ * viewerId が参加者でなければ、観戦している人として作る。
  * 観戦している人には、reveal と result の写真だけを送る
  */
 export function roomStateFor(viewerId: PlayerId, room: RoomData): RoomState {
@@ -106,6 +109,9 @@ export function roomStateFor(viewerId: PlayerId, room: RoomData): RoomState {
     roomId: room.roomId,
     phase: room.phase,
     watching,
+    watchers: room.watchers
+      .filter((w) => room.phase === "lobby" || w.id === viewerId)
+      .map((w) => ({ id: w.id, name: w.name, waiting: w.waiting })),
     discord: room.discord,
     mode: room.mode,
     promptStyle: room.promptStyle,

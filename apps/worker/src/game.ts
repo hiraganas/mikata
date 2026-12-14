@@ -214,6 +214,36 @@ export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   return result;
 }
 
+/**
+ * ホストが観戦に移ったときに、次のホストにする人。players は参加した順で、移った人は入れない。
+ * 待機画面の一覧でホストの下に並ぶ順に、つながっている人から選ぶ。
+ * 誰もつながっていなければ（接続が切れて、退出したことになるのを待っている人だけなら）一番先に入った人、誰もいなければ null
+ */
+export function nextHost(
+  players: readonly { id: PlayerId }[],
+  connectedIds: ReadonlySet<PlayerId>,
+): PlayerId | null {
+  const next = players.find((p) => connectedIds.has(p.id)) ?? players[0];
+  return next?.id ?? null;
+}
+
+/**
+ * 観戦している人のうち、参加者に移す人。参加を希望していて（waitingSince が null でない）、つながっている人を、
+ * 希望した順に、空き（vacancies）の数まで選ぶ
+ */
+export function watchersToPromote<
+  T extends { id: PlayerId; waitingSince: number | null },
+>(
+  watchers: readonly T[],
+  connectedIds: ReadonlySet<PlayerId>,
+  vacancies: number,
+): T[] {
+  return watchers
+    .filter((w) => w.waitingSince !== null && connectedIds.has(w.id))
+    .sort((a, b) => (a.waitingSince ?? 0) - (b.waitingSince ?? 0))
+    .slice(0, Math.max(0, vacancies));
+}
+
 /** ホスト（部屋を作った人）のアバターの番号。イラストの 01 */
 export const HOST_AVATAR = 0;
 

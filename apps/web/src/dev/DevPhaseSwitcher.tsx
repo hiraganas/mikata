@@ -38,6 +38,7 @@ export const DEV_STATE: RoomState = {
     },
   ],
   leftPlayers: [],
+  watchers: [],
   step: 0,
   deadline: null,
   myPost: null,

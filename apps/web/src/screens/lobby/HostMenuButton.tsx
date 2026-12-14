@@ -1,13 +1,15 @@
-import type { Phase, Player, PlayerId } from "@repo/shared";
+import type { Phase, PlayerId } from "@repo/shared";
 import { Crown, Ellipsis, UserX } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "../../layout/Modal";
 
 type HostMenuButtonProps = {
-  player: Player;
+  /** 操作する相手。参加者か、待機画面の観戦者 */
+  player: { id: PlayerId; name: string };
   /** Discord の部屋か（キックした人がもう一度入る方法の説明が変わる） */
   discordRoom: boolean;
-  onTransferHost: (playerId: PlayerId) => void;
+  /** 渡さなければ「ホストを譲渡」を出さない（観戦している人には譲れないため） */
+  onTransferHost?: (playerId: PlayerId) => void;
   onKick: (playerId: PlayerId) => void;
   /** いまのフェーズ。ゲームの途中では、譲渡・キックしたときにどうなるかの説明が変わる */
   phase: Phase;
@@ -48,14 +50,16 @@ export function HostMenuButton({
       <Modal open={step !== null} onClose={close} title={who}>
         {step === "menu" && (
           <div className="menu-actions">
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => setStep("transfer")}
-            >
-              <Crown size={18} aria-hidden="true" />
-              ホストを譲渡
-            </button>
+            {onTransferHost && (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setStep("transfer")}
+              >
+                <Crown size={18} aria-hidden="true" />
+                ホストを譲渡
+              </button>
+            )}
             <button
               type="button"
               className="btn ghost danger"
@@ -87,7 +91,7 @@ export function HostMenuButton({
                 className="btn"
                 onClick={() => {
                   close();
-                  onTransferHost(player.id);
+                  onTransferHost?.(player.id);
                 }}
               >
                 譲渡する
