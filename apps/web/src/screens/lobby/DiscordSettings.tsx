@@ -51,7 +51,7 @@ export function DiscordSettings({
     >
       <h2 id="discord-settings-title" className="card-title">
         Discord 設定{" "}
-        {!isHost && <span className="count">（ホストが選びます）</span>}
+        {!isHost && <span className="count">（ホストが選択）</span>}
       </h2>
       <SettingRow
         label="チャットに写真とコメントを残す"
