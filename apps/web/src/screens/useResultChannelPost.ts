@@ -25,7 +25,11 @@ async function summaryImage(
     const cards = await Promise.all(
       roomState.photos.map((p) => toCardPhoto(room, roomState, p)),
     );
-    const image = await renderAllCardsImage(cards, roomState.prompt);
+    const image = await renderAllCardsImage(
+      cards,
+      roomState.prompt,
+      new Date(),
+    );
     if (image.size <= RESULT_SUMMARY_MAX_BYTES) return image;
     console.error("まとめ画像が大きすぎるので、送りません", image.size);
   } catch (e) {

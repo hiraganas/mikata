@@ -73,6 +73,7 @@ import {
 import { canViewPhoto, newPhotoKey } from "./photo";
 import {
   DISCORD_BOT_CHECK_INTERVAL_MS,
+  DM_IMAGES_LIMIT_PER_MINUTE,
   MESSAGE_LIMIT,
   MESSAGE_MAX_LENGTH,
   MESSAGE_WINDOW_MS,
@@ -163,6 +164,11 @@ export type ClaimResultPostResult =
       photos: (ResultPostPhoto & { postId: PostId })[];
     }
   | { ok: false; reason: "invalid" | "closed" | "mismatch" };
+
+/** 画像を DM に送ってよいか確かめた結果（checkDmImage）。送る相手は、いつも頼んだ本人 */
+export type DmImageCheck =
+  | { ok: true; discordUserId: string; botInGuild: boolean | null }
+  | { ok: false; reason: Exclude<UploadCheck, "ok"> };
 
 /** 写真を探した結果。見せてはいけない写真は、あるかどうかも教えず notFound にする */
 export type FindPhotoResult =
@@ -341,6 +347,7 @@ export class Room extends DurableObject<Env> {
   private messageHistory = new Map<PlayerId, number[]>();
   private uploadHistory = new Map<PlayerId, number[]>();
   private resultImagesHistory = new Map<PlayerId, number[]>();
+  private dmImagesHistory = new Map<PlayerId, number[]>();
 
   /**
    * 後片付けで部屋のデータを消したあとか。消したあとに届いた接続の終わりなどで、
@@ -1065,6 +1072,43 @@ export class Room extends DurableObject<Env> {
             pointed: c.point !== null,
           })),
       })),
+    };
+  }
+
+  /**
+   * ふりかえりの視点カードの画像を、頼んだ本人の DM に送ってよいか確かめ、本人の Discord のユーザー ID を返す。
+   * 観戦している人も、ふりかえりを見られるので送れる。画像の本文を読む前に呼ぶ。
+   * 送る相手は本人だけなので、読んだあとには確かめ直さない
+   */
+  async checkDmImage(token: SessionToken): Promise<DmImageCheck> {
+    if (this.deleted) return { ok: false, reason: "invalid" };
+    const person = this.ctx.storage.sql
+      .exec<{ id: string; discord_user_id: string | null }>(
+        `SELECT id, discord_user_id FROM players WHERE token = ?1
+         UNION ALL SELECT id, discord_user_id FROM watchers WHERE token = ?1`,
+        token,
+      )
+      .toArray()[0];
+    if (!person) return { ok: false, reason: "invalid" };
+    const room = this.readRoom();
+    // Web 版の部屋には、Discord のユーザー ID がない
+    if (room?.phase !== "result" || !person.discord_user_id) {
+      return { ok: false, reason: "closed" };
+    }
+    if (
+      !this.acceptSend(
+        this.dmImagesHistory,
+        person.id,
+        DM_IMAGES_LIMIT_PER_MINUTE,
+        60_000,
+      )
+    ) {
+      return { ok: false, reason: "tooMany" };
+    }
+    return {
+      ok: true,
+      discordUserId: person.discord_user_id,
+      botInGuild: room.discord?.botInGuild ?? null,
     };
   }
 

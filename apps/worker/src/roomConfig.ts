@@ -61,6 +61,9 @@ export const PHOTO_UPLOAD_LIMIT_PER_MINUTE = 20;
 /** 1 人が 1 分に、VC のチャットに送る画像を送れる回数（ふつうは 1 回の結果で 1 回だけ） */
 export const RESULT_IMAGES_LIMIT_PER_MINUTE = 3;
 
+/** 1 人が 1 分に、自分の DM に画像を送れる回数（8 枚を 1 枚ずつと、まとめた画像を続けて送っても足りる） */
+export const DM_IMAGES_LIMIT_PER_MINUTE = 12;
+
 /**
  * 1 人が WebSocket で、MESSAGE_WINDOW_MS のあいだに送れるメッセージの数。超えたら接続を閉じる。
  * 電波が悪くて、たまっていたリアクションの連打（画面でも 1 秒に 10 回まで）がまとめて届いても閉じないよう、長めの時間で数える

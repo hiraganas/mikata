@@ -4,6 +4,7 @@ import {
   DiscordJoinRequestSchema,
   DiscordTokenRequestSchema,
   type DiscordTokenResponse,
+  DM_IMAGE_MAX_BYTES,
   type ErrorResponse,
   JoinRequestSchema,
   type JoinResponse,
@@ -22,14 +23,18 @@ import {
 import { type Context, Hono } from "hono";
 import {
   avatarUrlOf,
+  buildDmImageMessage,
   buildResultMessage,
   buildSummaryMessage,
   DiscordApiError,
+  type DmRefusal,
   discordConfig,
+  dmRefusalOf,
   exchangeCode,
   fetchActivityInstance,
   fetchCurrentMember,
   fetchCurrentUser,
+  openDmChannel,
   playerNameOf,
   postChannelMessage,
 } from "./discord";
@@ -320,6 +325,13 @@ const DISCORD_NOT_CONFIGURED = "Discord で遊ぶための設定がまだです"
 const DISCORD_UNAVAILABLE =
   "Discord につながりませんでした。もう一度試してください";
 const RESULT_POST_CLOSED = "いまは VC のチャットに送れません";
+const DM_CLOSED = "いまは DM に送れません";
+const DM_REFUSAL_MESSAGES: Record<DmRefusal, string> = {
+  noGuild:
+    "DM を送信する権限がありません。「ミカタ！」のアプリをサーバーに追加すると送れます",
+  refused:
+    "DM を送信する権限がありません。Discord のサーバーの「プライバシー設定」で、ダイレクトメッセージを許可しているか確かめてください",
+};
 
 // Discord の部屋で結果（result）に進んだときに、ホストの画面が作った画像（写真に虫眼鏡を重ねたもの）を受け取り、
 // コメントなどの文と一緒に、1 つのメッセージにまとめて VC のチャットに送る。
@@ -375,6 +387,42 @@ app.post("/api/rooms/:roomId/result-images", async (c) => {
   } catch (e) {
     // 送れなくても（Bot がサーバーにいない・権限がない など）、ゲームは止めずにログだけ残す
     console.error("VC のチャットに送れませんでした", e);
+    return c.json(error(DISCORD_UNAVAILABLE), 502);
+  }
+  return c.body(null, 204);
+});
+
+// ふりかえりの視点カードの画像（本文は JPEG のバイト列そのもの）を、頼んだ本人の Discord の DM に送る。
+// Discord の中では画像を端末に保存できないため。画像は画面が作る。送る相手は、トークンの参加者（観戦している人も）の
+// Discord のユーザー ID で、画面からは選べない。画像は保存しない
+app.post("/api/rooms/:roomId/dm-image", async (c) => {
+  const room = await findRoom(c);
+  if (room instanceof Response) return room;
+  const token = readToken(c);
+  if (!token) return c.json(error(NOT_A_PLAYER), 401);
+  const config = discordConfig(c.env);
+  if (!config) return c.json(error(DISCORD_NOT_CONFIGURED), 503);
+  // 送ってよい人か・送りすぎていないかを、大きな本文を読む前に確かめる
+  const check = await roomObject(c.env, room.objectId).checkDmImage(token);
+  if (!check.ok) return uploadRejected(c, check.reason, DM_CLOSED);
+  const image = await readBody(c, DM_IMAGE_MAX_BYTES);
+  if (!image) return c.json(error("画像が大きすぎて、DM に送れません"), 413);
+  if (!jpegSize(image)) {
+    return c.json(error("JPEG の画像を送ってください"), 400);
+  }
+  const message = buildDmImageMessage();
+  try {
+    const channelId = await openDmChannel(config, check.discordUserId);
+    await postChannelMessage(config, channelId, message.payload, [
+      { bytes: image, filename: message.filename },
+    ]);
+  } catch (e) {
+    const refusal =
+      e instanceof DiscordApiError
+        ? dmRefusalOf(e.code, check.botInGuild)
+        : null;
+    if (refusal) return c.json(error(DM_REFUSAL_MESSAGES[refusal]), 403);
+    console.error("DM に送れませんでした", e);
     return c.json(error(DISCORD_UNAVAILABLE), 502);
   }
   return c.body(null, 204);

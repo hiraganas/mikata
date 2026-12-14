@@ -9,12 +9,14 @@ import {
   loadAvatar,
   loadImage,
   type MagnifierMark,
+  type Rect,
 } from "../photo/drawImage";
+import { type CardSize, cardColumns, cardDateText } from "./cardLayout";
 
-// 視点カード（結果画面で保存する画像と、Discord の VC のチャットに送るまとめ画像）を描く。写真 1 枚ごとに、写真（虫眼鏡つき）・撮った人・本人のコメント・
+// 視点カード（結果画面で保存する画像と、Discord の DM・VC のチャットに送る画像）を描く。写真 1 枚ごとに、写真（虫眼鏡つき）・撮った人・本人のコメント・
 // みんなのコメント（書いた人つき）を、結果画面のカードと同じ並びで 1 枚にする。
-// 全部まとめるときは、カードを横 2 列に並べた 1 枚の画像にする。
-// 画像は端末の中で作る。サーバーに送るのは、Discord の VC のチャットに送るときだけ（ルートの CLAUDE.md の「判断の基準」）
+// 1 枚ぶんは、縦長・横長・正方形の決まった大きさでも作れる。全部まとめるときは、カードを並べた 1 枚の画像にする（cardLayout.ts）。
+// 画像は端末の中で作る。サーバーに送るのは、Discord の DM・VC のチャットに送るときだけ（ルートの CLAUDE.md の「判断の基準」）
 
 /** カードに載せる人（撮った人・コメントを書いた人） */
 export type CardPerson = {
@@ -68,6 +70,8 @@ const INNER_WIDTH = CARD_WIDTH - CARD_PADDING * 2;
 const CARD_GAP = 16;
 /** 1 枚だけのときの、写真の枠の高さの上限（幅に対する割合）。縦に長い写真は、この高さに収めて真ん中に置く */
 const PHOTO_MAX_HEIGHT_RATIO = 4 / 3;
+/** 写真と、その下の撮った人の間 */
+const PHOTO_DETAIL_GAP = 10;
 /**
  * 並べるときの、写真の枠の高さ（幅に対する割合）。どのカードも 4:3 の枠にして、横に並んだカードの写真の高さをそろえる
  * （結果画面の PC の表示と同じ。4:3 の写真がすき間なく収まる）
@@ -89,6 +93,46 @@ const EXCLAMATION_WIDTH = 24;
 const EXCLAMATION_MARK_SIZE = 22;
 const EXCLAMATION_GAP = 3;
 const EXCLAMATION_COUNT_SIZE = 13;
+/** 写真を上、ほかを下に置く、決まった大きさの画像（縦長・正方形） */
+type StackedPage = {
+  /** 画像の大きさ（px） */
+  width: number;
+  height: number;
+  /** 上と下に空けるところ（高さに対する割合） */
+  top: number;
+  bottom: number;
+  /** 写真の枠を、最低でもこの高さにする（幅に対する割合） */
+  photoMinRatio: number;
+  /** みんなのコメントを何列に並べるか */
+  commentColumns: number;
+};
+/** 縦長（9:16）。Instagram のストーリーでは、上に名前とアイコンが重なるので、上を広く空ける */
+const PORTRAIT: StackedPage = {
+  width: 1080,
+  height: 1920,
+  top: 0.1,
+  bottom: 0.05,
+  photoMinRatio: 0.5,
+  commentColumns: 1,
+};
+/** 正方形。縦が短いので、コメントを 2 列にして、写真と字をなるべく大きくする */
+const SQUARE: StackedPage = {
+  width: 1080,
+  height: 1080,
+  top: 0.04,
+  bottom: 0.04,
+  photoMinRatio: 0.4,
+  commentColumns: 2,
+};
+/** 横長（16:9）の画像の大きさ（px） */
+const LANDSCAPE = { width: 1920, height: 1080 };
+/** 横長の画像で、写真の枠の幅の上限と下限（カードの内側の幅に対する割合）と、写真と右の列の間 */
+const LANDSCAPE_PHOTO_MAX = 0.58;
+const LANDSCAPE_PHOTO_MIN = 0.3;
+const LANDSCAPE_GAP = 16;
+/** 横長の画像を描くときの、はじめの高さ（入りきらなければ、ここから広げる）と、広げる幅 */
+const LANDSCAPE_MIN_HEIGHT = 450;
+const FIT_STEP = 10;
 /** 書き出す JPEG の画質 */
 const CARD_QUALITY = 0.92;
 
@@ -205,18 +249,36 @@ function drawSearchIcon(
 
 // ---- カード 1 枚の大きさを測って描く ----
 
-/** 描く前に読み込み・折り返しを済ませたカード */
-type PreparedCard = {
+/** 絵を読み込んだカード */
+type LoadedCard = {
   data: CardPhoto;
   photo: HTMLImageElement;
-  /** 写真の枠の高さ */
-  frameHeight: number;
+  /** 写真の縦横比（幅 ÷ 高さ） */
+  ratio: number;
   author: AvatarImage;
+  /** コメントを書いた人のアバター。data.comments と同じ順 */
+  commentAvatars: AvatarImage[];
+};
+
+/** カードの写真のほかのところ（撮った人・本人のコメント・みんなのコメント）を、幅に合わせて折り返したもの */
+type Detail = {
+  width: number;
   reasonLines: string[];
-  comments: { data: CardComment; avatar: AvatarImage; lines: string[] }[];
-  /** カードの高さ */
+  /** みんなのコメント。1 行に並べるものごとに分け、高さは行の中でそろえる */
+  commentRows: { height: number; comments: LaidOutComment[] }[];
+  /** コメントのカード 1 つの幅 */
+  commentWidth: number;
   height: number;
 };
+
+type LaidOutComment = {
+  data: CardComment;
+  avatar: AvatarImage;
+  lines: string[];
+};
+
+/** コメントのカードどうしの間 */
+const COMMENT_GAP = 6;
 
 /** 本人のコメントの枠の中の余白と、見出し（「本人のコメント」）の行の高さ */
 const REASON_PADDING_X = 12;
@@ -227,10 +289,6 @@ const BODY_FONT_SIZE = 16;
 const REASON_LINE_HEIGHT = BODY_FONT_SIZE * LINE_HEIGHT;
 const COMMENT_LINE_HEIGHT = COMMENT_FONT_SIZE * LINE_HEIGHT;
 const NO_COMMENTS_HEIGHT = 12 * LINE_HEIGHT;
-/** コメントの文を置ける幅（アバターの右） */
-const COMMENT_TEXT_WIDTH =
-  INNER_WIDTH - COMMENT_PADDING * 2 - COMMENT_AVATAR_SIZE - 8;
-
 const reasonHeight = (lines: number) =>
   REASON_PADDING_Y * 2 + REASON_LABEL_HEIGHT + lines * REASON_LINE_HEIGHT;
 
@@ -241,102 +299,117 @@ const commentHeight = (lines: number) =>
     COMMENT_WHO_HEIGHT + lines * COMMENT_LINE_HEIGHT,
   );
 
-async function prepareCard(
-  ctx: CanvasRenderingContext2D,
-  data: CardPhoto,
-  grid: boolean,
-): Promise<PreparedCard> {
+async function loadCard(data: CardPhoto): Promise<LoadedCard> {
   const [photo, author, ...commentAvatars] = await Promise.all([
     loadImage(data.photoUrl),
     loadAvatar(data.author.avatar, data.author.avatarUrl),
     ...data.comments.map((c) => loadAvatar(c.avatar, c.avatarUrl)),
   ]);
-  const ratio = photo.naturalWidth / photo.naturalHeight || 1;
-  const frameHeight = grid
-    ? INNER_WIDTH * GRID_PHOTO_HEIGHT_RATIO
-    : Math.min(INNER_WIDTH / ratio, INNER_WIDTH * PHOTO_MAX_HEIGHT_RATIO);
-  setFont(ctx, BODY_FONT_SIZE, 700);
-  const reasonLines = wrapText(
-    ctx,
-    data.reason,
-    INNER_WIDTH - REASON_PADDING_X * 2,
-  );
-  setFont(ctx, COMMENT_FONT_SIZE, 400);
-  const comments = data.comments.map((c, i) => ({
-    data: c,
-    avatar: commentAvatars[i] as AvatarImage,
-    // 右端に「！」の数を描くぶん、文の幅を狭くする
-    lines: wrapText(
-      ctx,
-      c.text,
-      COMMENT_TEXT_WIDTH -
-        (c.exclamations !== null ? EXCLAMATION_WIDTH + 8 : 0),
-    ),
-  }));
-  const commentsHeight =
-    comments.length === 0
-      ? NO_COMMENTS_HEIGHT
-      : comments.reduce((sum, c) => sum + commentHeight(c.lines.length), 0) +
-        6 * (comments.length - 1);
-  const height =
-    CARD_PADDING +
-    frameHeight +
-    10 +
-    AUTHOR_AVATAR_SIZE +
-    8 +
-    reasonHeight(reasonLines.length) +
-    8 +
-    commentsHeight +
-    CARD_PADDING;
   return {
     data,
     photo,
-    frameHeight,
+    ratio: photo.naturalWidth / photo.naturalHeight || 1,
     author,
-    reasonLines,
-    comments,
-    height,
+    commentAvatars,
   };
 }
 
-/** カードを描く。height はカードの高さ（横に並べたとき、同じ行のカードの高さをそろえる） */
-async function drawCard(
+/** 写真のほかのところを、width に収まるよう折り返し、高さを測る。コメントは columns 列に並べる */
+function layoutDetail(
   ctx: CanvasRenderingContext2D,
-  card: PreparedCard,
+  card: LoadedCard,
+  width: number,
+  columns = 1,
+): Detail {
+  setFont(ctx, BODY_FONT_SIZE, 700);
+  const reasonLines = wrapText(
+    ctx,
+    card.data.reason,
+    width - REASON_PADDING_X * 2,
+  );
+  setFont(ctx, COMMENT_FONT_SIZE, 400);
+  // コメントの文を置ける幅（アバターの右）。右端に「！」の数を描くぶんは狭くする
+  // 1 件だけのときは、列に分けずに幅いっぱいに置く
+  const perRow = Math.max(1, Math.min(columns, card.data.comments.length));
+  const commentWidth = (width - COMMENT_GAP * (perRow - 1)) / perRow;
+  const textWidth =
+    commentWidth - COMMENT_PADDING * 2 - COMMENT_AVATAR_SIZE - 8;
+  const comments = card.data.comments.map((c, i) => ({
+    data: c,
+    avatar: card.commentAvatars[i] as AvatarImage,
+    lines: wrapText(
+      ctx,
+      c.text,
+      textWidth - (c.exclamations !== null ? EXCLAMATION_WIDTH + 8 : 0),
+    ),
+  }));
+  const commentRows: Detail["commentRows"] = [];
+  for (let i = 0; i < comments.length; i += perRow) {
+    const row = comments.slice(i, i + perRow);
+    commentRows.push({
+      height: Math.max(...row.map((c) => commentHeight(c.lines.length))),
+      comments: row,
+    });
+  }
+  const commentsHeight =
+    commentRows.length === 0
+      ? NO_COMMENTS_HEIGHT
+      : commentRows.reduce((sum, row) => sum + row.height, 0) +
+        COMMENT_GAP * (commentRows.length - 1);
+  return {
+    width,
+    reasonLines,
+    commentRows,
+    commentWidth,
+    height:
+      AUTHOR_AVATAR_SIZE +
+      8 +
+      reasonHeight(reasonLines.length) +
+      8 +
+      commentsHeight,
+  };
+}
+
+/** カードの枠を描く */
+function drawCardFrame(
+  ctx: CanvasRenderingContext2D,
   colors: Colors,
-  left: number,
-  top: number,
-  height: number,
+  { x, y, w, h }: Rect,
 ) {
-  // 枠
   ctx.beginPath();
-  ctx.roundRect(left + 0.5, top + 0.5, CARD_WIDTH - 1, height - 1, CARD_RADIUS);
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, CARD_RADIUS);
   ctx.fillStyle = colors.surface;
   ctx.fill();
   ctx.strokeStyle = colors.line;
   ctx.lineWidth = 1;
   ctx.stroke();
+}
 
-  const x = left + CARD_PADDING;
-  let y = top + CARD_PADDING;
-
-  // 写真（切り取らず、枠の真ん中に置く）と虫眼鏡。虫眼鏡は、画面と同じく写真の枠からはみ出した分を切る
+/**
+ * 写真（切り取らず、枠の真ん中に置く）と虫眼鏡を、frame の枠の中に描く。
+ * 虫眼鏡は、画面と同じく写真の枠からはみ出した分を切る
+ */
+async function drawPhoto(
+  ctx: CanvasRenderingContext2D,
+  card: LoadedCard,
+  colors: Colors,
+  frame: Rect,
+) {
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, INNER_WIDTH, card.frameHeight, INNER_RADIUS);
+  ctx.roundRect(frame.x, frame.y, frame.w, frame.h, INNER_RADIUS);
   ctx.clip();
   ctx.fillStyle = colors.photoBg;
-  ctx.fillRect(x, y, INNER_WIDTH, card.frameHeight);
-  const ratio = card.photo.naturalWidth / card.photo.naturalHeight || 1;
-  const photoWidth = Math.min(INNER_WIDTH, card.frameHeight * ratio);
-  const photoHeight = photoWidth / ratio;
+  ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+  const w = Math.min(frame.w, frame.h * card.ratio);
+  const h = w / card.ratio;
   const photoRect = {
-    x: x + (INNER_WIDTH - photoWidth) / 2,
-    y: y + (card.frameHeight - photoHeight) / 2,
-    w: photoWidth,
-    h: photoHeight,
+    x: frame.x + (frame.w - w) / 2,
+    y: frame.y + (frame.h - h) / 2,
+    w,
+    h,
   };
-  ctx.drawImage(card.photo, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  ctx.drawImage(card.photo, photoRect.x, photoRect.y, w, h);
   const marks: MagnifierMark[] = card.data.comments.flatMap((c) =>
     c.point && c.showMagnifier
       ? [{ point: c.point, avatar: c.avatar, avatarUrl: c.avatarUrl }]
@@ -344,7 +417,18 @@ async function drawCard(
   );
   await drawMagnifiers(ctx, marks, photoRect);
   ctx.restore();
-  y += card.frameHeight + 10;
+}
+
+/** 写真のほかのところ（撮った人・本人のコメント・みんなのコメント）を、x・top を左上にして描く */
+function drawDetail(
+  ctx: CanvasRenderingContext2D,
+  card: LoadedCard,
+  detail: Detail,
+  colors: Colors,
+  x: number,
+  top: number,
+) {
+  let y = top;
 
   // 撮った人
   drawAvatar(ctx, card.author, x, y, AUTHOR_AVATAR_SIZE);
@@ -359,9 +443,9 @@ async function drawCard(
   y += AUTHOR_AVATAR_SIZE + 8;
 
   // 本人のコメント
-  const reasonBoxHeight = reasonHeight(card.reasonLines.length);
+  const reasonBoxHeight = reasonHeight(detail.reasonLines.length);
   ctx.beginPath();
-  ctx.roundRect(x, y, INNER_WIDTH, reasonBoxHeight, INNER_RADIUS);
+  ctx.roundRect(x, y, detail.width, reasonBoxHeight, INNER_RADIUS);
   ctx.fillStyle = colors.tealSoft;
   ctx.fill();
   setFont(ctx, 11, 700);
@@ -377,7 +461,7 @@ async function drawCard(
   ctx.fillStyle = colors.ink;
   drawLines(
     ctx,
-    card.reasonLines,
+    detail.reasonLines,
     x + REASON_PADDING_X,
     y + REASON_PADDING_Y + REASON_LABEL_HEIGHT,
     REASON_LINE_HEIGHT,
@@ -385,7 +469,7 @@ async function drawCard(
   y += reasonBoxHeight + 8;
 
   // みんなのコメント
-  if (card.comments.length === 0) {
+  if (detail.commentRows.length === 0) {
     setFont(ctx, 12, 400);
     ctx.fillStyle = colors.muted;
     drawLines(
@@ -397,68 +481,85 @@ async function drawCard(
     );
     return;
   }
-  for (const comment of card.comments) {
-    const h = commentHeight(comment.lines.length);
-    ctx.beginPath();
-    ctx.roundRect(x + 0.5, y + 0.5, INNER_WIDTH - 1, h - 1, INNER_RADIUS);
-    ctx.fillStyle = colors.surface;
-    ctx.fill();
-    ctx.strokeStyle = colors.line;
-    ctx.stroke();
-    // 「！」が多いほど、オレンジを濃く重ねる。一番多いものは、枠をオレンジにする
-    const tinted = comment.data.tint > 0;
-    if (tinted) {
-      ctx.save();
-      ctx.globalAlpha = comment.data.tint;
-      ctx.fillStyle = colors.accent;
-      ctx.fill();
-      if (comment.data.top) ctx.globalAlpha = 1;
-      ctx.strokeStyle = colors.accent;
-      ctx.stroke();
-      ctx.restore();
+  const w = detail.commentWidth;
+  for (const row of detail.commentRows) {
+    for (const [i, comment] of row.comments.entries()) {
+      drawComment(ctx, comment, colors, {
+        x: x + (w + COMMENT_GAP) * i,
+        y,
+        w,
+        h: row.height,
+      });
     }
-    if (comment.data.exclamations !== null) {
-      drawExclamations(
-        ctx,
-        comment.data.exclamations,
-        x + INNER_WIDTH - COMMENT_PADDING,
-        y + h / 2,
-        colors,
-      );
-    }
-    drawAvatar(
-      ctx,
-      comment.avatar,
-      x + COMMENT_PADDING,
-      y + COMMENT_PADDING,
-      COMMENT_AVATAR_SIZE,
-    );
-    const textX = x + COMMENT_PADDING + COMMENT_AVATAR_SIZE + 8;
-    const whoY = y + COMMENT_PADDING + COMMENT_WHO_HEIGHT / 2;
-    setFont(ctx, 11, 700);
-    // 灰や青緑の文字は、オレンジの上では読みにくいので黒にする（画面と同じ）
-    ctx.fillStyle = tinted ? colors.ink : colors.muted;
-    ctx.textBaseline = "middle";
-    ctx.fillText(comment.data.name, textX, whoY);
-    if (comment.data.point) {
-      // 写真の一部分へのコメントのしるし（画面の .comment-pointed と同じ）
-      const iconX = textX + ctx.measureText(comment.data.name).width + 6;
-      const pointedColor = tinted ? colors.ink : colors.teal;
-      drawSearchIcon(ctx, iconX, whoY - 5.5, 11, pointedColor);
-      ctx.fillStyle = pointedColor;
-      ctx.fillText("一部分", iconX + 13, whoY);
-    }
-    setFont(ctx, COMMENT_FONT_SIZE, 400);
-    ctx.fillStyle = colors.ink;
-    drawLines(
-      ctx,
-      comment.lines,
-      textX,
-      y + COMMENT_PADDING + COMMENT_WHO_HEIGHT,
-      COMMENT_LINE_HEIGHT,
-    );
-    y += h + 6;
+    y += row.height + COMMENT_GAP;
   }
+}
+
+/** みんなのコメント 1 件のカードを描く */
+function drawComment(
+  ctx: CanvasRenderingContext2D,
+  comment: LaidOutComment,
+  colors: Colors,
+  { x, y, w, h }: Rect,
+) {
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, INNER_RADIUS);
+  ctx.fillStyle = colors.surface;
+  ctx.fill();
+  ctx.strokeStyle = colors.line;
+  ctx.stroke();
+  // 「！」が多いほど、オレンジを濃く重ねる。一番多いものは、枠をオレンジにする
+  const tinted = comment.data.tint > 0;
+  if (tinted) {
+    ctx.save();
+    ctx.globalAlpha = comment.data.tint;
+    ctx.fillStyle = colors.accent;
+    ctx.fill();
+    if (comment.data.top) ctx.globalAlpha = 1;
+    ctx.strokeStyle = colors.accent;
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (comment.data.exclamations !== null) {
+    drawExclamations(
+      ctx,
+      comment.data.exclamations,
+      x + w - COMMENT_PADDING,
+      y + h / 2,
+      colors,
+    );
+  }
+  drawAvatar(
+    ctx,
+    comment.avatar,
+    x + COMMENT_PADDING,
+    y + COMMENT_PADDING,
+    COMMENT_AVATAR_SIZE,
+  );
+  const textX = x + COMMENT_PADDING + COMMENT_AVATAR_SIZE + 8;
+  const whoY = y + COMMENT_PADDING + COMMENT_WHO_HEIGHT / 2;
+  setFont(ctx, 11, 700);
+  // 灰や青緑の文字は、オレンジの上では読みにくいので黒にする（画面と同じ）
+  ctx.fillStyle = tinted ? colors.ink : colors.muted;
+  ctx.textBaseline = "middle";
+  ctx.fillText(comment.data.name, textX, whoY);
+  if (comment.data.point) {
+    // 写真の一部分へのコメントのしるし（画面の .comment-pointed と同じ）
+    const iconX = textX + ctx.measureText(comment.data.name).width + 6;
+    const pointedColor = tinted ? colors.ink : colors.teal;
+    drawSearchIcon(ctx, iconX, whoY - 5.5, 11, pointedColor);
+    ctx.fillStyle = pointedColor;
+    ctx.fillText("一部分", iconX + 13, whoY);
+  }
+  setFont(ctx, COMMENT_FONT_SIZE, 400);
+  ctx.fillStyle = colors.ink;
+  drawLines(
+    ctx,
+    comment.lines,
+    textX,
+    y + COMMENT_PADDING + COMMENT_WHO_HEIGHT,
+    COMMENT_LINE_HEIGHT,
+  );
 }
 
 /** 「！」のしるしと、その下の数を、right を右の端、middle を縦の真ん中にして描く（画面の .comment-exclamations と同じ） */
@@ -504,7 +605,7 @@ function drawExclamations(
 async function loadFonts(photos: readonly CardPhoto[], prompt: string | null) {
   const text = [
     prompt ?? "",
-    "本人のコメントはありませんでしたさんの写真一部分お題",
+    "本人のコメントはありませんでしたさんの写真一部分お題: ·0123456789.",
     ...photos.flatMap((p) => [
       p.author.name,
       p.reason,
@@ -518,13 +619,77 @@ async function loadFonts(photos: readonly CardPhoto[], prompt: string | null) {
   );
 }
 
+/** 画像の上に置く、ロゴと、お題・日時の行 */
+type Header = { logo: HTMLImageElement; lines: string[]; height: number };
+
+/** お題と日時の文字の大きさ */
+const CAPTION_FONT_SIZE = 13;
+const CAPTION_LINE_HEIGHT = CAPTION_FONT_SIZE * LINE_HEIGHT;
+/** 上のロゴ・お題・日時と、カードの間 */
+const HEADER_GAP = 12;
+
 /**
- * カードを並べた画像（JPEG）を作る。上にロゴとお題を置き、カードは columns 列に並べる。
+ * お題と日時を 1 行（「お題: ○○ · 2026.12.14 15:12」）にする。width に入りきらなければ、日時を次の行に分ける
+ * （日時の途中で折り返さないように）。お題がなければ日時だけ
+ */
+function layoutHeader(
+  ctx: CanvasRenderingContext2D,
+  logo: HTMLImageElement,
+  prompt: string | null,
+  date: Date,
+  width: number,
+): Header {
+  setFont(ctx, CAPTION_FONT_SIZE, 400);
+  const dateText = cardDateText(date);
+  const oneLine = prompt ? `お題: ${prompt} · ${dateText}` : dateText;
+  const lines =
+    prompt && ctx.measureText(oneLine).width > width
+      ? [...wrapText(ctx, `お題: ${prompt}`, width), dateText]
+      : [oneLine];
+  return {
+    logo,
+    lines,
+    height: LOGO_HEIGHT + 6 + lines.length * CAPTION_LINE_HEIGHT,
+  };
+}
+
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  header: Header,
+  colors: Colors,
+  x: number,
+  y: number,
+) {
+  const { logo } = header;
+  const logoWidth = (LOGO_HEIGHT * logo.naturalWidth) / logo.naturalHeight;
+  ctx.drawImage(logo, x, y, logoWidth, LOGO_HEIGHT);
+  setFont(ctx, CAPTION_FONT_SIZE, 400);
+  ctx.fillStyle = colors.muted;
+  drawLines(ctx, header.lines, x, y + LOGO_HEIGHT + 6, CAPTION_LINE_HEIGHT);
+}
+
+/** 背景を塗った canvas を作る。width・height は描くときの大きさで、書き出すときに scale 倍する */
+function createPage(
+  width: number,
+  height: number,
+  scale: number,
+  colors: Colors,
+) {
+  const page = createCanvas(width * scale, height * scale);
+  page.ctx.scale(scale, scale);
+  page.ctx.fillStyle = colors.bg;
+  page.ctx.fillRect(0, 0, width, height);
+  return page;
+}
+
+/**
+ * カードを並べた画像（JPEG）を作る。上にロゴとお題・日時を置き、カードは columns 列に並べる。
  * 同じ行のカードは、高さをそろえる
  */
 async function renderCards(
   photos: readonly CardPhoto[],
   prompt: string | null,
+  date: Date,
   columns: number,
 ): Promise<Blob> {
   await loadFonts(photos, prompt);
@@ -533,83 +698,240 @@ async function renderCards(
     PAGE_PADDING * 2 + CARD_WIDTH * columns + CARD_GAP * (columns - 1);
   // 測るための canvas（大きさは、測ったあとで決める）
   const measure = createCanvas(1, 1).ctx;
-  const [logo, ...cards] = await Promise.all([
+  const [logo, ...loaded] = await Promise.all([
     loadImage(logoUrl),
-    ...photos.map((p) => prepareCard(measure, p, columns > 1)),
+    ...photos.map(loadCard),
   ]);
-  const logoWidth = (LOGO_HEIGHT * logo.naturalWidth) / logo.naturalHeight;
-  setFont(measure, 13, 400);
-  const promptLines = prompt
-    ? wrapText(measure, `お題: ${prompt}`, width - PAGE_PADDING * 2)
-    : [];
-  const headerHeight =
-    LOGO_HEIGHT +
-    (promptLines.length > 0 ? 6 + promptLines.length * 13 * LINE_HEIGHT : 0);
-  const rows: PreparedCard[][] = [];
+  const header = layoutHeader(
+    measure,
+    logo,
+    prompt,
+    date,
+    width - PAGE_PADDING * 2,
+  );
+  const cards = loaded.map((card) => {
+    const detail = layoutDetail(measure, card, INNER_WIDTH);
+    const frameHeight =
+      columns > 1
+        ? INNER_WIDTH * GRID_PHOTO_HEIGHT_RATIO
+        : Math.min(
+            INNER_WIDTH / card.ratio,
+            INNER_WIDTH * PHOTO_MAX_HEIGHT_RATIO,
+          );
+    const height =
+      CARD_PADDING * 2 + frameHeight + PHOTO_DETAIL_GAP + detail.height;
+    return { card, detail, frameHeight, height };
+  });
+  const rows: (typeof cards)[] = [];
   for (let i = 0; i < cards.length; i += columns) {
     rows.push(cards.slice(i, i + columns));
   }
   const rowHeights = rows.map((row) => Math.max(...row.map((c) => c.height)));
   const height =
     PAGE_PADDING * 2 +
-    headerHeight +
-    12 +
+    header.height +
+    HEADER_GAP +
     rowHeights.reduce((sum, h) => sum + h, 0) +
     CARD_GAP * Math.max(0, rows.length - 1);
 
-  const { canvas, ctx } = createCanvas(width * SCALE, height * SCALE);
-  ctx.scale(SCALE, SCALE);
-  ctx.fillStyle = colors.bg;
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(logo, PAGE_PADDING, PAGE_PADDING, logoWidth, LOGO_HEIGHT);
-  if (promptLines.length > 0) {
-    setFont(ctx, 13, 400);
-    ctx.fillStyle = colors.muted;
-    drawLines(
-      ctx,
-      promptLines,
-      PAGE_PADDING,
-      PAGE_PADDING + LOGO_HEIGHT + 6,
-      13 * LINE_HEIGHT,
-    );
-  }
-  let top = PAGE_PADDING + headerHeight + 12;
+  const { canvas, ctx } = createPage(width, height, SCALE, colors);
+  drawHeader(ctx, header, colors, PAGE_PADDING, PAGE_PADDING);
+  let top = PAGE_PADDING + header.height + HEADER_GAP;
   for (const [r, row] of rows.entries()) {
     const rowHeight = rowHeights[r] as number;
-    for (const [c, card] of row.entries()) {
-      await drawCard(
-        ctx,
-        card,
-        colors,
-        PAGE_PADDING + (CARD_WIDTH + CARD_GAP) * c,
+    for (const [c, { card, detail, frameHeight }] of row.entries()) {
+      await drawStackedCard(ctx, card, detail, colors, {
+        left: PAGE_PADDING + (CARD_WIDTH + CARD_GAP) * c,
         top,
-        rowHeight,
-      );
+        height: rowHeight,
+        frameHeight,
+      });
     }
     top += rowHeight + CARD_GAP;
   }
   return canvasToJpeg(canvas, CARD_QUALITY);
 }
 
+/** 写真を上、ほかを下に置いたカードを描く。height はカードの高さ（横に並べたとき、同じ行のカードの高さをそろえる） */
+async function drawStackedCard(
+  ctx: CanvasRenderingContext2D,
+  card: LoadedCard,
+  detail: Detail,
+  colors: Colors,
+  at: { left: number; top: number; height: number; frameHeight: number },
+) {
+  const w = detail.width;
+  drawCardFrame(ctx, colors, {
+    x: at.left,
+    y: at.top,
+    w: w + CARD_PADDING * 2,
+    h: at.height,
+  });
+  const x = at.left + CARD_PADDING;
+  const y = at.top + CARD_PADDING;
+  await drawPhoto(ctx, card, colors, { x, y, w, h: at.frameHeight });
+  drawDetail(
+    ctx,
+    card,
+    detail,
+    colors,
+    x,
+    y + at.frameHeight + PHOTO_DETAIL_GAP,
+  );
+}
+
+/**
+ * 縦長・正方形の画像。「自動」と同じく写真を上、ほかを下に置き、写真をなるべく大きくする。
+ * コメントが多くて入りきらなければ、全体を小さく描く（描くときの幅を広げて、決まった大きさに縮める）
+ */
+async function renderStacked(
+  photo: CardPhoto,
+  prompt: string | null,
+  date: Date,
+  page: StackedPage,
+): Promise<Blob> {
+  await loadFonts([photo], prompt);
+  const colors = readColors();
+  const measure = createCanvas(1, 1).ctx;
+  const [logo, card] = await Promise.all([loadImage(logoUrl), loadCard(photo)]);
+  for (let width = CARD_WIDTH + PAGE_PADDING * 2; ; width += FIT_STEP) {
+    const height = (width * page.height) / page.width;
+    const innerWidth = width - (PAGE_PADDING + CARD_PADDING) * 2;
+    const header = layoutHeader(
+      measure,
+      logo,
+      prompt,
+      date,
+      width - PAGE_PADDING * 2,
+    );
+    const detail = layoutDetail(measure, card, innerWidth, page.commentColumns);
+    // 写真のほかのものの高さと、写真に使える高さ
+    const rest =
+      header.height +
+      HEADER_GAP +
+      CARD_PADDING * 2 +
+      PHOTO_DETAIL_GAP +
+      detail.height;
+    const area = height * (1 - page.top - page.bottom);
+    const photoHeight = innerWidth / card.ratio;
+    if (area - rest < Math.min(photoHeight, innerWidth * page.photoMinRatio)) {
+      continue;
+    }
+    const frameHeight = Math.min(photoHeight, area - rest);
+    const { canvas, ctx } = createPage(
+      width,
+      height,
+      page.width / width,
+      colors,
+    );
+    // 余った高さは上下に分ける
+    const top = height * page.top + (area - rest - frameHeight) / 2;
+    drawHeader(ctx, header, colors, PAGE_PADDING, top);
+    await drawStackedCard(ctx, card, detail, colors, {
+      left: PAGE_PADDING,
+      top: top + header.height + HEADER_GAP,
+      height: CARD_PADDING * 2 + frameHeight + PHOTO_DETAIL_GAP + detail.height,
+      frameHeight,
+    });
+    return canvasToJpeg(canvas, CARD_QUALITY);
+  }
+}
+
+/**
+ * 横長（16:9）の画像。写真を左、撮った人・本人のコメント・みんなのコメントを右に置く。
+ * コメントが多くて入りきらなければ、縦長と同じく全体を小さく描く
+ */
+async function renderLandscape(
+  photo: CardPhoto,
+  prompt: string | null,
+  date: Date,
+): Promise<Blob> {
+  await loadFonts([photo], prompt);
+  const colors = readColors();
+  const measure = createCanvas(1, 1).ctx;
+  const [logo, card] = await Promise.all([loadImage(logoUrl), loadCard(photo)]);
+  for (let height = LANDSCAPE_MIN_HEIGHT; ; height += FIT_STEP) {
+    const width = (height * LANDSCAPE.width) / LANDSCAPE.height;
+    const contentWidth = width - PAGE_PADDING * 2;
+    const innerWidth = contentWidth - CARD_PADDING * 2;
+    const header = layoutHeader(measure, logo, prompt, date, contentWidth);
+    // カードの内側に使える高さ
+    const area =
+      height - PAGE_PADDING * 2 - header.height - HEADER_GAP - CARD_PADDING * 2;
+    const frameWidth = Math.min(
+      Math.max(area * card.ratio, innerWidth * LANDSCAPE_PHOTO_MIN),
+      innerWidth * LANDSCAPE_PHOTO_MAX,
+    );
+    const detail = layoutDetail(
+      measure,
+      card,
+      innerWidth - frameWidth - LANDSCAPE_GAP,
+    );
+    if (detail.height > area) continue;
+    // カードの高さは、写真と右の列の高いほうに合わせ、余った高さは上下に分ける
+    const innerHeight = Math.max(
+      Math.min(area, frameWidth / card.ratio),
+      detail.height,
+    );
+    const { canvas, ctx } = createPage(
+      width,
+      height,
+      LANDSCAPE.height / height,
+      colors,
+    );
+    const top = PAGE_PADDING + (area - innerHeight) / 2;
+    drawHeader(ctx, header, colors, PAGE_PADDING, top);
+    const cardTop = top + header.height + HEADER_GAP;
+    drawCardFrame(ctx, colors, {
+      x: PAGE_PADDING,
+      y: cardTop,
+      w: contentWidth,
+      h: innerHeight + CARD_PADDING * 2,
+    });
+    const x = PAGE_PADDING + CARD_PADDING;
+    const y = cardTop + CARD_PADDING;
+    await drawPhoto(ctx, card, colors, {
+      x,
+      y,
+      w: frameWidth,
+      h: innerHeight,
+    });
+    drawDetail(ctx, card, detail, colors, x + frameWidth + LANDSCAPE_GAP, y);
+    return canvasToJpeg(canvas, CARD_QUALITY);
+  }
+}
+
 /** 写真 1 枚ぶんの視点カードの画像 */
 export function renderCardImage(
   photo: CardPhoto,
   prompt: string | null,
+  date: Date,
+  size: CardSize,
 ): Promise<Blob> {
-  return renderCards([photo], prompt, 1);
+  switch (size) {
+    case "auto":
+      return renderCards([photo], prompt, date, 1);
+    case "portrait":
+      return renderStacked(photo, prompt, date, PORTRAIT);
+    case "square":
+      return renderStacked(photo, prompt, date, SQUARE);
+    case "landscape":
+      return renderLandscape(photo, prompt, date);
+  }
 }
 
-/** 全部の写真の視点カードを、横 2 列に並べた 1 枚の画像（写真が 1 枚なら 1 列） */
+/** 全部の写真の視点カードを並べた 1 枚の画像（並べ方は cardColumns） */
 export function renderAllCardsImage(
   photos: readonly CardPhoto[],
   prompt: string | null,
+  date: Date,
 ): Promise<Blob> {
-  return renderCards(photos, prompt, photos.length > 1 ? 2 : 1);
+  return renderCards(photos, prompt, date, cardColumns(photos.length));
 }
 
 /**
  * 画像を端末に保存する（ブラウザのダウンロード）。
- * Discord のアクティビティの中では保存できないので、ボタンを出さない
+ * Discord のアクティビティの中では保存できないので、代わりに DM に送る（api.ts の sendCardToDm）
  */
 export function saveImage(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);

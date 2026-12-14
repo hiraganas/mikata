@@ -487,6 +487,12 @@ export const RESULT_SUMMARY_FIELD = "summary";
 export const RESULT_SUMMARY_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
+ * POST /api/rooms/:roomId/dm-image（視点カードの画像を、送った人の Discord の DM に送る）の画像の大きさの上限（バイト）。
+ * 送るのは、まとめ画像か、それより小さい 1 枚ぶんの画像
+ */
+export const DM_IMAGE_MAX_BYTES = RESULT_SUMMARY_MAX_BYTES;
+
+/**
  * POST /api/rooms/:roomId/photos（写真をアップロードする）のレスポンス。
  * 本文は JPEG のバイト列そのもので送り、トークンは Authorization ヘッダーで送る
  */
