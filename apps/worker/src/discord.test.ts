@@ -1,5 +1,6 @@
 import {
   COMMENT_MAX_LENGTH,
+  DISCORD_BOT_PERMISSIONS,
   DISCORD_ROOM_CAPACITY,
   PLAYER_NAME_MAX_LENGTH,
   PlayerNameSchema,
@@ -11,8 +12,10 @@ import {
   authorizedUserOf,
   avatarUrlOf,
   botInGuildOf,
+  botPermissionsOf,
   buildResultMessage,
   buildSummaryMessage,
+  deniedBotPermissionsOf,
   discordConfig,
   dmRefusalOf,
   escapeMarkdown,
@@ -290,5 +293,73 @@ describe("botInGuildOf", () => {
 
   it.each([401, 429, 500, 502])("%s: 分からない", (status) => {
     expect(botInGuildOf(status)).toBeNull();
+  });
+});
+
+describe("botPermissionsOf", () => {
+  const all = {
+    viewChannel: true,
+    connect: true,
+    sendMessages: true,
+    embedLinks: true,
+    attachFiles: true,
+  };
+
+  it("求めている権限がそろっていれば、全部 true", () => {
+    const permissions = String(DISCORD_BOT_PERMISSIONS);
+    expect(botPermissionsOf({ permissions })).toEqual(all);
+  });
+
+  it("ない権限だけ false（ほかの権限のビットは関係しない）", () => {
+    const without = (bit: number) => ({
+      permissions: String(
+        (2n ** 50n + BigInt(DISCORD_BOT_PERMISSIONS)) ^ BigInt(bit),
+      ),
+    });
+    expect(botPermissionsOf(without(1 << 11))).toEqual({
+      ...all,
+      sendMessages: false,
+    });
+    expect(botPermissionsOf(without(1 << 14))).toEqual({
+      ...all,
+      embedLinks: false,
+    });
+    expect(botPermissionsOf(without(1 << 15))).toEqual({
+      ...all,
+      attachFiles: false,
+    });
+  });
+
+  it("管理者は、全部持っている", () => {
+    expect(botPermissionsOf({ permissions: "8" })).toEqual(all);
+  });
+
+  it("読めない答えは null", () => {
+    expect(botPermissionsOf(null)).toBeNull();
+    expect(botPermissionsOf({ permissions: "abc" })).toBeNull();
+  });
+});
+
+describe("deniedBotPermissionsOf", () => {
+  const unknown = { sendMessages: null, embedLinks: null, attachFiles: null };
+
+  it("チャンネルも読めなければ、チャンネルが見えない", () => {
+    expect(deniedBotPermissionsOf(403)).toEqual({
+      viewChannel: false,
+      connect: null,
+      ...unknown,
+    });
+  });
+
+  it("チャンネルは読めれば、接続がない", () => {
+    expect(deniedBotPermissionsOf(200)).toEqual({
+      viewChannel: true,
+      connect: false,
+      ...unknown,
+    });
+  });
+
+  it.each([404, 429, 500])("%s: 分からない", (status) => {
+    expect(deniedBotPermissionsOf(status)).toBeNull();
   });
 });

@@ -4,6 +4,8 @@
 
 ## 関連Issue
 
+<!-- マージ先は develop（CLAUDE.md の「ブランチの流れ」）。Issue が自動で閉じるのは、main に入ったとき -->
+
 closes
 
 ## 変更内容

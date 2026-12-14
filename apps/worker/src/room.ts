@@ -11,6 +11,8 @@ import {
   DEFAULT_MAGNIFIER_SIZE,
   DEFAULT_PROMPT_STYLE,
   DISCORD_ROOM_CAPACITY,
+  type DiscordBotPermissions,
+  DiscordBotPermissionsSchema,
   hasEnoughPlayers,
   type JoinResponse,
   MagnifierSizeSchema,
@@ -21,6 +23,7 @@ import {
   type PlayerName,
   type PostId,
   type PromptStyle,
+  postsToDiscordChannel,
   type ReactionKind,
   ROOM_CAPACITY,
   type RoomId,
@@ -29,6 +32,7 @@ import {
   showsPromptIntro,
 } from "@repo/shared";
 import {
+  activityCheckTime,
   cleanupTime,
   disconnectLeaveTime,
   earliest,
@@ -36,7 +40,9 @@ import {
 } from "./cleanup";
 import {
   discordConfig,
+  fetchActivityInstance,
   fetchBotInGuild,
+  fetchBotPermissions,
   type ResultPostPhoto,
 } from "./discord";
 import {
@@ -104,6 +110,8 @@ export type JoinResult =
 export type DiscordJoinInput = {
   /** Discord のユーザー ID。同じ人が開き直したら、同じ参加者に戻すのに使う */
   discordUserId: string;
+  /** アクティビティのインスタンス。接続が切れた人が、まだアクティビティを開いているかを Discord に聞くのに使う */
+  instanceId: string;
   /** 参加者の名前（サーバーニックネームなどを、名前の上限までにしたもの） */
   name: PlayerName;
   avatarUrl: string | null;
@@ -118,12 +126,18 @@ export type DiscordJoinInput = {
 /** Discord の部屋の設定。Web 版の部屋では null */
 type DiscordRoomInfo = {
   channelId: string;
+  /** アクティビティのインスタンス。この列を足す前に作った部屋では null */
+  instanceId: string | null;
+  /** 接続が切れた人が、まだアクティビティを開いているかを、最後に Discord に聞いた時刻 */
+  activityCheckedAt: number | null;
   guildId: string | null;
   canPost: boolean;
   /** 本人のコメントをひっくり返したときに、VC のチャットに送るか */
   postToChannel: boolean;
   /** Bot がサーバーに入っているか。まだ確かめていない・確かめられなかったときは null */
   botInGuild: boolean | null;
+  /** Bot の、アクティビティを開いたチャンネルでの権限。サーバーに入っていない・まだ確かめていないときは null */
+  botPermissions: DiscordBotPermissions | null;
 };
 
 export type LeaveResult = "ok" | "invalid";
@@ -274,10 +288,13 @@ type RoomRow = {
   empty_since: number | null;
   discord: number;
   discord_channel_id: string | null;
+  discord_instance_id: string | null;
+  discord_activity_checked_at: number | null;
   discord_guild_id: string | null;
   discord_can_post: number;
   channel_post: number;
   discord_bot_in_guild: number | null;
+  discord_bot_permissions: string | null;
   result_posted: number;
   awaiting_next_game: number;
   next_prompt: string | null;
@@ -420,6 +437,8 @@ export class Room extends DurableObject<Env> {
       // （1・0。まだ確かめていない・確かめられなかったときは NULL）
       addColumnIfMissing(sql, "room", "discord_guild_id", "TEXT");
       addColumnIfMissing(sql, "room", "discord_bot_in_guild", "INTEGER");
+      // Bot の、アクティビティを開いたチャンネルでの権限（DiscordBotPermissions の JSON）
+      addColumnIfMissing(sql, "room", "discord_bot_permissions", "TEXT");
       // いまの結果を VC のチャットに送ったか（1・0）。同じ結果を 2 回送らないため
       addColumnIfMissing(
         sql,
@@ -435,6 +454,9 @@ export class Room extends DurableObject<Env> {
         "INTEGER NOT NULL DEFAULT 0",
       );
       addColumnIfMissing(sql, "room", "next_prompt", "TEXT");
+      // アクティビティのインスタンスと、接続が切れた人がまだ開いているかを最後に Discord に聞いた時刻
+      addColumnIfMissing(sql, "room", "discord_instance_id", "TEXT");
+      addColumnIfMissing(sql, "room", "discord_activity_checked_at", "INTEGER");
       // seq は参加した順
       ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS players (
@@ -630,18 +652,19 @@ export class Room extends DurableObject<Env> {
     if (created) {
       // 作った人が WebSocket でつながらないまま放っておかれても片付くよう、はじめは「全員の接続が切れている」ことにする
       this.ctx.storage.sql.exec(
-        `INSERT INTO room (id, room_id, phase, empty_since, discord, discord_channel_id, discord_guild_id, discord_can_post)
-         VALUES (1, ?, ?, ?, 1, ?, ?, ?)`,
+        `INSERT INTO room (id, room_id, phase, empty_since, discord, discord_channel_id, discord_guild_id, discord_can_post, discord_instance_id)
+         VALUES (1, ?, ?, ?, 1, ?, ?, ?, ?)`,
         roomId,
         "lobby" satisfies Phase,
         Date.now(),
         input.channelId,
         input.guildId,
         input.canPost ? 1 : 0,
+        input.instanceId,
       );
     }
-    // 人が入るたびに、Bot がサーバーに入っているかを確かめ直す（入るのは待たない）
-    this.ctx.waitUntil(this.refreshBotInGuild());
+    // 人が入るたびに、Bot がサーバーに入っているかと、権限を確かめ直す（入るのは待たない）
+    this.ctx.waitUntil(this.refreshBot());
     const room = this.readRoom();
     const player = this.ctx.storage.sql
       .exec<{ id: string; token: string }>(
@@ -650,10 +673,14 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (player) {
-      // アイコンは変わっているかもしれないので新しくする。名前は待機画面で変えたかもしれないので、そのままにする
+      // アイコンは変わっているかもしれないので新しくする。名前は待機画面で変えたかもしれないので、そのままにする。
+      // 接続が切れていた人は、いま開き直したところなので、切れた時刻を数え直す（leaveClosedActivity で外さないように）
       this.ctx.storage.sql.exec(
-        "UPDATE players SET avatar_url = ? WHERE id = ?",
+        `UPDATE players SET avatar_url = ?,
+           away_since = CASE WHEN away_since IS NULL THEN NULL ELSE ? END
+         WHERE id = ?`,
         input.avatarUrl,
+        Date.now(),
         player.id,
       );
       this.broadcastState();
@@ -669,6 +696,15 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (watcher) {
+      this.ctx.storage.sql.exec(
+        `UPDATE watchers SET avatar_url = ?,
+           away_since = CASE WHEN away_since IS NULL THEN NULL ELSE ? END
+         WHERE id = ?`,
+        input.avatarUrl,
+        Date.now(),
+        watcher.id,
+      );
+      this.broadcastState();
       return {
         ok: true,
         value: { roomId, playerId: watcher.id, token: watcher.token },
@@ -762,8 +798,9 @@ export class Room extends DurableObject<Env> {
 
   /**
    * 参加者を部屋から外し、そのあとの後始末をする。「退出」と、ゲームの途中のホストの「部屋からキック」と、
-   * 待機・ふりかえりで接続が切れたままの人を退出したことにするとき（leaveDisconnected）に使う
-   * （どちらも、抜けた人の写真・コメントの扱いと、そのあとの進め方は同じ）。code・reason は、外した人の接続を閉じるときに送る
+   * 待機・ふりかえりで接続が切れたままの人を退出したことにするとき（leaveDisconnected）と、
+   * Discord でアクティビティを閉じた人を退出したことにするとき（leaveClosedActivity）に使う
+   * （どれも、抜けた人の写真・コメントの扱いと、そのあとの進め方は同じ）。code・reason は、外した人の接続を閉じるときに送る
    */
   private async removeFromRoom(
     player: PlayerRow,
@@ -1089,10 +1126,8 @@ export class Room extends DurableObject<Env> {
       room?.phase !== "result" ||
       room.resultPosted ||
       !player.isHost ||
-      !discord?.canPost ||
-      !discord.postToChannel ||
-      // Bot がサーバーにいないと分かっているときは送らない（送っても失敗する）
-      discord.botInGuild === false
+      !discord ||
+      !postsToDiscordChannel(discord)
     ) {
       return { ok: false, reason: "closed" };
     }
@@ -1311,10 +1346,16 @@ export class Room extends DurableObject<Env> {
       await this.switchWatching(ws, parsed.type);
       return;
     }
+    // Bot の確かめ直しは、画面が自動で送る（ウィンドウに戻ってきたときなど）。観戦している人も送れ、エラーは返さない
+    // （何もしていないのにエラーが出ないように）。待機中でないときと、短い間に何度も頼まれたときは、確かめずに終わる
+    if (parsed.type === "checkDiscordBot") {
+      await this.refreshBot();
+      return;
+    }
     // hello のあとのメッセージは、送った参加者が決まっている
     const sender = this.senderOf(ws);
     if (!sender) {
-      // 観戦している人は、見るだけで、何も送れない
+      // 観戦している人は、上のもののほかは、見るだけで何も送れない
       send(ws, { type: "error", error: "観戦しているあいだはできません" });
       return;
     }
@@ -1332,7 +1373,6 @@ export class Room extends DurableObject<Env> {
       case "setPromptStyle":
       case "setCustomPrompt":
       case "setChannelPost":
-      case "checkDiscordBot":
         await this.lobbyAction(ws, sender, parsed);
         return;
       case "start":
@@ -1817,11 +1857,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Bot（このアプリ）がサーバーに入っているかを Discord に確かめ、変わっていたら全員に送る。
+   * Bot（このアプリ）がサーバーに入っているかと、アクティビティを開いたチャンネルでの権限を Discord に確かめ、変わっていたら全員に送る。
    * VC のチャットに送れる部屋で、待機中だけ確かめる。短い間に何度も呼ばれたら、確かめずに終わる。
    * 確かめられなかったとき（Discord の不調など）は、前の結果のままにする
    */
-  private async refreshBotInGuild() {
+  private async refreshBot() {
     const room = this.readRoom();
     if (!room?.discord?.canPost || !room.discord.guildId) return;
     if (room.phase !== "lobby") return;
@@ -1831,11 +1871,24 @@ export class Room extends DurableObject<Env> {
     if (now - this.botCheckedAt < DISCORD_BOT_CHECK_INTERVAL_MS) return;
     this.botCheckedAt = now;
     const inGuild = await fetchBotInGuild(config, room.discord.guildId);
+    const fetched = inGuild
+      ? await fetchBotPermissions(config, room.discord.channelId)
+      : null;
     if (this.deleted || inGuild === null) return;
-    if (this.readRoom()?.discord?.botInGuild === inGuild) return;
+    const before = this.readRoom()?.discord;
+    if (!before) return;
+    // 入っているのに権限を確かめられなかったときは、前の結果のままにする
+    const permissions = inGuild ? (fetched ?? before.botPermissions) : null;
+    if (
+      before.botInGuild === inGuild &&
+      JSON.stringify(before.botPermissions) === JSON.stringify(permissions)
+    ) {
+      return;
+    }
     this.ctx.storage.sql.exec(
-      "UPDATE room SET discord_bot_in_guild = ? WHERE id = 1",
+      "UPDATE room SET discord_bot_in_guild = ?, discord_bot_permissions = ? WHERE id = 1",
       inGuild ? 1 : 0,
+      permissions && JSON.stringify(permissions),
     );
     this.broadcastState();
   }
@@ -1894,7 +1947,7 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Alarm が動いた。Alarm は 1 つしかないので、フェーズの締め切り（制限時間）・部屋の後片付け・
-   * 接続が切れたままの人を退出したことにする時刻の、いちばん近い時刻に合わせてある。どの時刻が来たかは SQLite を見て決める
+   * 接続が切れたままの人を退出したことにする時刻・アクティビティを閉じたかを Discord に聞く時刻の、いちばん近い時刻に合わせてある。どの時刻が来たかは SQLite を見て決める
    */
   async alarm() {
     if (this.deleted) return;
@@ -1910,6 +1963,7 @@ export class Room extends DurableObject<Env> {
     }
     await this.leaveDisconnected(now);
     if (this.deleted) return;
+    this.checkActivityIfDue(now);
     if (room.deadline !== null && room.deadline <= now) {
       // 終わっていない人がいても進む（写真なし・コメントなしとして扱う）
       if (room.phase === "posting") this.enterCommenting(room);
@@ -1953,6 +2007,98 @@ export class Room extends DurableObject<Env> {
         "接続が切れたので退出しました",
       );
     }
+  }
+
+  /**
+   * Discord の部屋で、接続が切れた人がまだアクティビティを開いているかを、Discord に聞く時刻が来ていたら聞く。
+   * Discord の返事が遅くても制限時間などが遅れないよう、返事は待たない
+   */
+  private checkActivityIfDue(now: number) {
+    const discord = this.readRoom()?.discord;
+    const at = this.nextActivityCheck(discord ?? null);
+    if (!discord?.instanceId || at === null || at > now) return;
+    this.ctx.storage.sql.exec(
+      "UPDATE room SET discord_activity_checked_at = ? WHERE id = 1",
+      now,
+    );
+    this.ctx.waitUntil(this.leaveClosedActivity(discord.instanceId));
+  }
+
+  /** 次に Discord に聞く時刻。Web 版の部屋か、接続が切れている人がいなければ null */
+  private nextActivityCheck(discord: DiscordRoomInfo | null): number | null {
+    if (!discord?.instanceId) return null;
+    return earliest(
+      ...this.awayPeople().map((p) =>
+        activityCheckTime(p.since, discord.activityCheckedAt),
+      ),
+    );
+  }
+
+  /**
+   * 接続が切れている人のうち、Discord でアクティビティを閉じた人を、「退出」したことにする。
+   * 電波が切れただけの人などは、Discord の一覧に残っているので、そのまま待つ。確かめられなかったときも外さない
+   */
+  private async leaveClosedActivity(instanceId: string) {
+    const config = discordConfig(this.env);
+    const away = this.awayPeople();
+    if (!config || away.length === 0) return;
+    let users: string[];
+    try {
+      // 全員が閉じたら、インスタンスごとなくなる
+      users = (await fetchActivityInstance(config, instanceId))?.users ?? [];
+    } catch (e) {
+      console.error(e);
+      return;
+    }
+    for (const person of away) {
+      if (this.deleted) return;
+      if (!person.discordUserId || users.includes(person.discordUserId)) {
+        continue;
+      }
+      // 聞いているあいだに戻ってきた人や、開き直した人は外さない
+      const stillAway = this.awayPeople().some(
+        (p) => p.id === person.id && p.since === person.since,
+      );
+      const room = this.readRoom();
+      if (!stillAway || !room) continue;
+      const reason = "アクティビティを退出しました";
+      const player = this.readPlayers().find((p) => p.id === person.id);
+      if (player) {
+        await this.removeFromRoom(
+          player,
+          room,
+          CloseCode.InvalidSession,
+          reason,
+        );
+      } else {
+        await this.removeWatcher(person.id, CloseCode.InvalidSession, reason);
+      }
+    }
+  }
+
+  /** 接続が切れている参加者・観戦者の全員（参加者が先）。discordUserId は Web 版では null */
+  private awayPeople(): {
+    id: PlayerId;
+    discordUserId: string | null;
+    since: number;
+  }[] {
+    return ["players", "watchers"].flatMap((table) =>
+      this.ctx.storage.sql
+        .exec<{
+          id: string;
+          discord_user_id: string | null;
+          away_since: number;
+        }>(
+          `SELECT id, discord_user_id, away_since FROM ${table}
+           WHERE away_since IS NOT NULL ORDER BY seq`,
+        )
+        .toArray()
+        .map((r) => ({
+          id: r.id,
+          discordUserId: r.discord_user_id,
+          since: r.away_since,
+        })),
+    );
   }
 
   /** 接続が切れている参加者・観戦者のうち、いちばん早く切れた人。全員つながっていれば null */
@@ -2135,8 +2281,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Alarm を、いまのフェーズの締め切り・部屋の後片付け・接続が切れたままの人を退出したことにする時刻の、
-   * いちばん近い時刻に合わせる。
+   * Alarm を、いまのフェーズの締め切り・部屋の後片付け・接続が切れたままの人を退出したことにする時刻・
+   * アクティビティを閉じたかを Discord に聞く時刻の、いちばん近い時刻に合わせる。
    * Alarm は 1 つしかないので、時刻は SQLite（deadline・result_at・empty_since・players の away_since）を正とする
    */
   private async syncAlarm() {
@@ -2150,6 +2296,7 @@ export class Room extends DurableObject<Env> {
             this.longestAway()?.since ?? null,
             room.emptySince,
           ),
+          this.nextActivityCheck(room.discord),
         )
       : null;
     if (at === null) await this.ctx.storage.deleteAlarm();
@@ -2250,8 +2397,7 @@ export class Room extends DurableObject<Env> {
           | "setMode"
           | "setPromptStyle"
           | "setCustomPrompt"
-          | "setChannelPost"
-          | "checkDiscordBot";
+          | "setChannelPost";
       }
     >,
   ) {
@@ -2277,12 +2423,8 @@ export class Room extends DurableObject<Env> {
           parsed.enabled ? 1 : 0,
         );
         this.broadcastState();
-        // オンにしたら、Bot がサーバーに入っているかも確かめ直す
-        if (parsed.enabled) await this.refreshBotInGuild();
-        return;
-      case "checkDiscordBot":
-        // 誰でも頼める。短い間に何度も頼まれたら、確かめずに終わる（エラーも返さない）
-        await this.refreshBotInGuild();
+        // オンにしたら、Bot がサーバーに入っているかと、権限も確かめ直す
+        if (parsed.enabled) await this.refreshBot();
         return;
       case "setMode":
         if (!sender.isHost) {
@@ -2587,6 +2729,7 @@ export class Room extends DurableObject<Env> {
       watchers: this.readWatchers().map((w) => ({
         id: w.id,
         name: w.name,
+        avatarUrl: w.avatarUrl,
         waiting: w.waitingSince !== null,
       })),
       connectedIds: new Set(
@@ -2610,6 +2753,7 @@ export class Room extends DurableObject<Env> {
         canPost: room.discord.canPost,
         postToChannel: room.discord.postToChannel,
         botInGuild: room.discord.botInGuild,
+        botPermissions: room.discord.botPermissions,
       },
     };
     // 観戦している人にも、その人に向けた状態（reveal と result の写真だけ）を送る
@@ -2663,9 +2807,9 @@ export class Room extends DurableObject<Env> {
       .exec<RoomRow>(
         `SELECT room_id, phase, mode, prompt_style, custom_prompt, prompt, step, deadline,
            reveal_photo_index, reveal_opened, reveal_reason_revealed, reveal_awaiting_ready,
-           result_at, empty_since,
+           result_at, empty_since, discord_instance_id, discord_activity_checked_at,
            discord, discord_channel_id, discord_guild_id, discord_can_post, channel_post,
-           discord_bot_in_guild, result_posted, awaiting_next_game, next_prompt
+           discord_bot_in_guild, discord_bot_permissions, result_posted, awaiting_next_game, next_prompt
          FROM room WHERE id = 1`,
       )
       .toArray()[0];
@@ -2693,6 +2837,8 @@ export class Room extends DurableObject<Env> {
             row.discord === 1 && row.discord_channel_id
               ? {
                   channelId: row.discord_channel_id,
+                  instanceId: row.discord_instance_id,
+                  activityCheckedAt: row.discord_activity_checked_at,
                   guildId: row.discord_guild_id,
                   canPost: row.discord_can_post === 1,
                   postToChannel: row.channel_post === 1,
@@ -2700,6 +2846,11 @@ export class Room extends DurableObject<Env> {
                     row.discord_bot_in_guild === null
                       ? null
                       : row.discord_bot_in_guild === 1,
+                  botPermissions: row.discord_bot_permissions
+                    ? DiscordBotPermissionsSchema.parse(
+                        JSON.parse(row.discord_bot_permissions),
+                      )
+                    : null,
                 }
               : null,
           resultPosted: row.result_posted === 1,
