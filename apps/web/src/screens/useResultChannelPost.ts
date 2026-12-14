@@ -1,6 +1,7 @@
 import {
   PHOTO_MAX_BYTES,
   type Photo,
+  postsToDiscordChannel,
   RESULT_SUMMARY_MAX_BYTES,
   type RoomState,
 } from "@repo/shared";
@@ -51,9 +52,8 @@ export function useResultChannelPost(
     isHost &&
     roomState?.phase === "result" &&
     !roomState.watching &&
-    discord?.canPost === true &&
-    discord.postToChannel &&
-    discord.botInGuild !== false &&
+    !!discord &&
+    postsToDiscordChannel(discord) &&
     roomState.photos.length > 0;
   // 同じ結果で 2 回作らない（部屋の状態が届くたびに呼ばれるため）。「もう一度」で結果が変われば、また送る
   const sentFor = useRef<string | null>(null);

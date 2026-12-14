@@ -1,4 +1,8 @@
-import { cleanLine, PLAYER_NAME_MAX_LENGTH } from "@repo/shared";
+import {
+  cleanLine,
+  type DiscordBotPermissions,
+  PLAYER_NAME_MAX_LENGTH,
+} from "@repo/shared";
 import { z } from "zod";
 
 // Discord Activity で使う、Discord の API の呼び出しと、入力と出力だけで確かめられる関数。
@@ -221,6 +225,79 @@ export async function fetchBotInGuild(
       },
     });
     return botInGuildOf(res.status);
+  } catch {
+    return null;
+  }
+}
+
+/** Discord の権限のビット */
+const PERMISSION = {
+  administrator: 1n << 3n,
+  viewChannel: 1n << 10n,
+  sendMessages: 1n << 11n,
+  embedLinks: 1n << 14n,
+  attachFiles: 1n << 15n,
+  connect: 1n << 20n,
+} as const;
+
+/**
+ * Discord が返した、Bot のチャンネルでの権限（GET /channels/:id/permissions/member/:id の答え）を読む。読めなければ null。
+ * この答えは、チャンネルが見えて、VC なら接続もできるときだけ返る。接続のビットは、VC でないチャンネルでは意味がないので見ない
+ */
+export function botPermissionsOf(body: unknown): DiscordBotPermissions | null {
+  const result = z
+    .object({ permissions: z.string().regex(/^\d{1,40}$/) })
+    .safeParse(body);
+  if (!result.success) return null;
+  const bits = BigInt(result.data.permissions);
+  const has = (bit: bigint) => (bits & (bit | PERMISSION.administrator)) !== 0n;
+  return {
+    viewChannel: has(PERMISSION.viewChannel),
+    connect: true,
+    sendMessages: has(PERMISSION.sendMessages),
+    embedLinks: has(PERMISSION.embedLinks),
+    attachFiles: has(PERMISSION.attachFiles),
+  };
+}
+
+/**
+ * 権限を読もうとして 403 が返ったときの、Bot の権限。チャンネルが見えないか、VC に接続できない。
+ * どちらなのかは、チャンネルを読んだときの HTTP のステータス（channelStatus）で見分ける。分からなければ null
+ */
+export function deniedBotPermissionsOf(
+  channelStatus: number,
+): DiscordBotPermissions | null {
+  const unknown = { sendMessages: null, embedLinks: null, attachFiles: null };
+  if (channelStatus >= 200 && channelStatus < 300) {
+    return { viewChannel: true, connect: false, ...unknown };
+  }
+  if (channelStatus === 403) {
+    return { viewChannel: false, connect: null, ...unknown };
+  }
+  return null;
+}
+
+/**
+ * Bot（このアプリ）が、チャンネルで持っている権限。ロールとチャンネルごとの設定を合わせた結果を Discord に聞く。
+ * Bot のユーザー ID は、アプリの ID（Client ID）と同じ。確かめられなければ null
+ */
+export async function fetchBotPermissions(
+  config: DiscordConfig,
+  channelId: string,
+): Promise<DiscordBotPermissions | null> {
+  const headers = {
+    Authorization: `Bot ${config.botToken}`,
+    "User-Agent": BOT_USER_AGENT,
+  };
+  const channel = `${DISCORD_API}/channels/${channelId}`;
+  try {
+    const res = await fetch(
+      `${channel}/permissions/member/${config.clientId}`,
+      { headers },
+    );
+    if (res.ok) return botPermissionsOf(await res.json());
+    if (res.status !== 403) return null;
+    return deniedBotPermissionsOf((await fetch(channel, { headers })).status);
   } catch {
     return null;
   }
