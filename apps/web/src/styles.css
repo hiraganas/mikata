@@ -185,19 +185,6 @@ h1 {
   margin: 4px 0 0;
 }
 
-/* 設定の名前と、右端のトグルを 1 行に並べる */
-.setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.setting-label {
-  font-size: 14px;
-  font-weight: 700;
-}
-
 /* 入力欄の文字数（LimitedTextarea）。右に寄せ、上限を超えたら赤くする */
 .char-count {
   display: flex;
@@ -358,6 +345,7 @@ button:focus-visible {
   .icon-button:not(:disabled):hover,
   .member-action:hover,
   .modal-close:hover,
+  .bot-status-help:hover,
   .exit-button:hover,
   .room-code-button:hover,
   .help-item:hover {

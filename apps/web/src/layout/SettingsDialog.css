@@ -8,9 +8,3 @@
   margin: 0;
   padding: 0;
 }
-
-/* 名前と説明。トグルに押されても縮むようにする */
-.settings-text {
-  flex: 1;
-  min-width: 0;
-}

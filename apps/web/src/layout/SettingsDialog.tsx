@@ -1,34 +1,11 @@
 import { Settings } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { IN_DISCORD } from "../discord";
-import { Toggle } from "../form/Toggle";
+import { SettingRow } from "../form/SettingRow";
 import { updateSettings, useSettings } from "../settings";
 import { Modal } from "./Modal";
 import "./ExitButton.css";
 import "./SettingsDialog.css";
-
-type RowProps = {
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-};
-
-/** 設定 1 つ分: 左に名前と説明、右端にトグル（説明がトグルの下に入り込まないよう、左の列に収める） */
-function SettingItem({ label, hint, checked, onChange }: RowProps) {
-  const labelId = useId();
-  return (
-    <li className="setting-row">
-      <div className="settings-text">
-        <span id={labelId} className="setting-label">
-          {label}
-        </span>
-        <p className="hint">{hint}</p>
-      </div>
-      <Toggle checked={checked} labelledBy={labelId} onChange={onChange} />
-    </li>
-  );
-}
 
 type DialogProps = {
   open: boolean;
@@ -46,19 +23,23 @@ export function SettingsDialog({ open, onClose }: DialogProps) {
       <ul className="settings-list">
         {/* Discord の部屋にはルーム ID がないので、出さない */}
         {!IN_DISCORD && (
-          <SettingItem
-            label="プライバシーモード"
-            hint="配信や画面共有で見えないよう、ルーム ID を隠します。参加時に入力する ID も記号で表示します。"
-            checked={settings.privacyMode}
-            onChange={(privacyMode) => updateSettings({ privacyMode })}
-          />
+          <li>
+            <SettingRow
+              label="プライバシーモード"
+              hint="配信や画面共有で見えないよう、ルーム ID を隠します。参加時に入力する ID も記号で表示します。"
+              checked={settings.privacyMode}
+              onChange={(privacyMode) => updateSettings({ privacyMode })}
+            />
+          </li>
         )}
-        <SettingItem
-          label="高コントラストモード"
-          hint="文字や枠の色を濃くして視認性を向上します。写真の色は変わりません。"
-          checked={settings.highContrast}
-          onChange={(highContrast) => updateSettings({ highContrast })}
-        />
+        <li>
+          <SettingRow
+            label="高コントラストモード"
+            hint="文字や枠の色を濃くして視認性を向上します。写真の色は変わりません。"
+            checked={settings.highContrast}
+            onChange={(highContrast) => updateSettings({ highContrast })}
+          />
+        </li>
       </ul>
     </Modal>
   );
