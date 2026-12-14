@@ -220,6 +220,14 @@ describe("ClientMessageSchema", () => {
     expect(ClientMessageSchema.safeParse(message).success).toBe(true);
   });
 
+  it("hello の端末の情報は、なくても、形が正しくなくても、つなげるようにする", () => {
+    const hello = { type: "hello", token: "0".repeat(64) };
+    expect(ClientMessageSchema.parse(hello)).toEqual(hello);
+    expect(
+      ClientMessageSchema.parse({ ...hello, device: { os: "知らない OS" } }),
+    ).toEqual({ ...hello, device: undefined });
+  });
+
   it.each([
     [
       "31 文字のコメント",

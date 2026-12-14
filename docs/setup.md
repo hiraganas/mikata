@@ -166,6 +166,21 @@ Discord のボイスチャンネルで、アクティビティとして遊べる
 
 - 手元で試すときは、`apps/worker/.dev.vars` に同じ 3 つの値を書いて `pnpm dev:worker` を起動し、`cloudflared tunnel --url http://127.0.0.1:8787` などで公開した URL に、Discord の **Activities > URL Mappings** の `/` を一時的に変える（Vite の `5173` は、知らないホスト名からのアクセスを断るので使わない）。試し終わったら `/` を元に戻す。
 
+## 利用状況の統計（一度だけ。Cloudflare にログインできる人がやる）
+
+プレイ回数などの統計を、TelemetryDeck（Organization の namespace は `com.hiraganas`）に送るための設定。アプリの ID と namespace は `apps/worker/src/telemetry.ts` に書いてある（公開してよい値）。
+
+1. 参加者の ID を元に戻せない文字列に変えるための鍵を作り、Worker に登録する。鍵は画面に出ない。
+
+   ```sh
+   node -e "console.log(crypto.randomBytes(32).toString('hex'))" | pnpm --filter @repo/worker exec wrangler secret put TELEMETRY_HASH_KEY
+   ```
+
+   - **登録は一度だけ。** 変えると、同じ人が別の人として数えられる。
+   - この鍵がないと、統計は送らない（ゲームはそのまま遊べる）。手元の `.dev.vars` には書かない。
+
+確認: 本番で 1 回遊んでから、TelemetryDeck（https://dashboard.telemetrydeck.com）で `Game.started`・`Game.played`・`Game.finished` が届いているか見る。無料プランでは、届くまでに 1 時間から 1 日かかる。送れなかったときは、Cloudflare の Worker のログに「統計を送れませんでした」と出る。
+
 ## この手順書の更新
 
 開発サーバーのコマンドや確認用のエンドポイントを変えたら、手順 5 も直す。pnpm の固定バージョンを変えたときは、`package.json` の `packageManager` と `CLAUDE.md` の「技術スタック」をそろえる。Node.js の版を変えるときは `.node-version` だけを直す（CI もそこから読む）。動く最低の版（いまは 22.12）が変わったら、手順 1 も直す。

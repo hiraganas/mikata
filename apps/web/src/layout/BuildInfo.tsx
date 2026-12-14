@@ -1,8 +1,6 @@
+import { BUILD_NUMBER } from "../build";
 import { APP_VERSION } from "../version";
 import "./BuildInfo.css";
-
-/** ビルドしたコミットの番号。GitHub Actions のデプロイのときだけ入る（.github/workflows/ci.yml） */
-const COMMIT: string | undefined = import.meta.env.VITE_COMMIT_SHA;
 
 /**
  * トップ画面（Discord では待機画面）の左下に出す、バージョンとビルド番号（コミット番号の先頭 7 文字）。例: "v0.9 (42ed455)"。
@@ -12,7 +10,7 @@ const COMMIT: string | undefined = import.meta.env.VITE_COMMIT_SHA;
 export function BuildInfo() {
   return (
     <p className="build-info">
-      v{APP_VERSION} ({COMMIT ? COMMIT.slice(0, 7) : "dev"})
+      v{APP_VERSION} ({BUILD_NUMBER})
     </p>
   );
 }

@@ -272,11 +272,75 @@ export type SessionToken = z.infer<typeof SessionTokenSchema>;
 
 /**
  * ブラウザごとの ID（32 桁の 16 進数の乱数）。画面が作ってブラウザに保存し、部屋を作る・参加するときに送る。
- * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないためだけに使う。ほかの参加者には送らない
+ * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないためと、利用状況の統計で同じ人を 2 回数えないために使う。
+ * ほかの参加者には送らない
  */
 export const ClientIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
 export type ClientId = z.infer<typeof ClientIdSchema>;
+
+/**
+ * 使っている端末の情報。利用状況の統計（apps/worker/CLAUDE.md の「利用状況の統計」）だけに使い、ほかの参加者には送らない。
+ * 接続の attachment（2KB まで）に入れるので、短いものだけにする。画面で分からなかったものは入れない
+ */
+export const DeviceInfoSchema = z.object({
+  os: z.enum([
+    "iOS",
+    "iPadOS",
+    "Android",
+    "Windows",
+    "macOS",
+    "ChromeOS",
+    "Linux",
+    "Other",
+  ]),
+  osVersion: z
+    .string()
+    .regex(/^\d{1,5}(\.\d{1,5}){0,3}$/)
+    .optional(),
+  /** 機種（例: Pixel 9、iPhone） */
+  model: z
+    .string()
+    .regex(/^[\w .,()+-]{1,40}$/)
+    .optional(),
+  browser: z.enum([
+    "Chrome",
+    "Edge",
+    "Firefox",
+    "Safari",
+    "Samsung Internet",
+    "Discord",
+    "Other",
+  ]),
+  /** ブラウザの、小数点より前のバージョン */
+  browserVersion: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .optional(),
+  screenWidth: z.number().int().positive().max(20_000),
+  screenHeight: z.number().int().positive().max(20_000),
+  screenScale: z.number().positive().max(20),
+  orientation: z.enum(["Portrait", "Landscape"]),
+  colorScheme: z.enum(["Light", "Dark"]),
+  /** 端末（ブラウザ）の言語（例: ja-JP）と、その言語・地域 */
+  locale: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{2,20}$/)
+    .optional(),
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}$/)
+    .optional(),
+  region: z
+    .string()
+    .regex(/^([A-Z]{2}|\d{3})$/)
+    .optional(),
+  /** アプリのバージョンと、ビルド番号（コミット番号の先頭。開発サーバーでは dev） */
+  appVersion: z.string().regex(/^[\w.-]{1,20}$/),
+  buildNumber: z.string().regex(/^[\w.-]{1,20}$/),
+});
+
+export type DeviceInfo = z.infer<typeof DeviceInfoSchema>;
 
 /** POST /api/rooms（部屋を作る）と POST /api/rooms/:roomId/players（参加する）のリクエスト */
 export const JoinRequestSchema = z.object({
@@ -737,7 +801,12 @@ export type RoomState = z.infer<typeof RoomStateSchema>;
 /** クライアント → サーバー */
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   // つないだら最初に送る。トークンで参加者を見分ける（再接続も同じ）
-  z.object({ type: z.literal("hello"), token: SessionTokenSchema }),
+  z.object({
+    type: z.literal("hello"),
+    token: SessionTokenSchema,
+    // 統計に使うだけなので、形が正しくなくても（前のバージョンの画面など）、なかったことにしてつなぐ
+    device: DeviceInfoSchema.optional().catch(undefined),
+  }),
   // lobby: 自分の名前を変える
   z.object({ type: z.literal("rename"), name: PlayerNameSchema }),
   // lobby: ホストがほかの参加者にホストを譲る
