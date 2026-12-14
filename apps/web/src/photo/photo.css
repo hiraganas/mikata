@@ -213,12 +213,22 @@
 }
 
 /*
- * 枠の外を暗くする覆い（SVG）。react-image-crop は、端にすき間が出ないよう、覆いを 0.5px 大きくしているが、
+ * 枠の外を薄める覆い（SVG）。react-image-crop は、端にすき間が出ないよう、覆いを 0.5px 大きくしているが、
  * 切り抜く範囲の穴も同じ割合で大きくなり、枠の線とずれるので、写真とぴったり同じ大きさにする
  */
 .crop-dialog .ReactCrop__crop-mask {
   width: 100%;
   height: 100%;
+}
+
+/*
+ * 枠の外は、暗くせずに白く薄める。枠の線が黒なので、外を暗くすると線と見分けにくいため。
+ * SVG の属性（fill="black" fill-opacity="0.5"）は、CSS で上書きできる。
+ * 直下の rect だけを選ぶ（mask の中の rect は、穴の形なので変えない）
+ */
+.crop-dialog .ReactCrop__crop-mask > rect {
+  fill: #fff;
+  fill-opacity: 0.6;
 }
 
 .crop-dialog .ReactCrop__drag-handle {
