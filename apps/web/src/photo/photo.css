@@ -185,8 +185,149 @@
   border-color: var(--line);
 }
 
-/* 角のつまみを指で動かしやすい大きさにする */
+/*
+ * 切り抜く枠の見た目。react-image-crop の CSS を上書きする。
+ * つまみ（.ReactCrop__drag-handle）は、押せる範囲として透明にしておき、角は太い L 字の黒い線、
+ * 辺はまっすぐな太い黒い線を ::after で描く。線の太さの真ん中を、枠の線に合わせる
+ */
 .crop-dialog .ReactCrop {
-  --rc-drag-handle-size: 20px;
-  --rc-drag-handle-mobile-size: 28px;
+  /* 押せる範囲。指でもつかみやすい大きさにする */
+  --rc-drag-handle-size: 28px;
+  --rc-drag-handle-mobile-size: 36px;
+  --crop-line: 4px;
+  --crop-corner: 22px;
+  --crop-edge: 26px;
+}
+
+/*
+ * 枠の線は、動く点線にせず、止まった細い線にする。
+ * react-image-crop の点線のセレクタは :not() の分だけ強いので、.crop-stage も付けて上書きする
+ */
+.crop-dialog .crop-stage .ReactCrop .ReactCrop__crop-selection {
+  animation: none;
+  background-image: none;
+  /* 線の太さの真ん中を、枠（覆いの穴）の境目に合わせる。内と外に 1px ずつ */
+  box-shadow:
+    inset 0 0 0 1px rgb(31 29 26 / 0.8),
+    0 0 0 1px rgb(31 29 26 / 0.8);
+}
+
+/*
+ * 枠の外を暗くする覆い（SVG）。react-image-crop は、端にすき間が出ないよう、覆いを 0.5px 大きくしているが、
+ * 切り抜く範囲の穴も同じ割合で大きくなり、枠の線とずれるので、写真とぴったり同じ大きさにする
+ */
+.crop-dialog .ReactCrop__crop-mask {
+  width: 100%;
+  height: 100%;
+}
+
+.crop-dialog .ReactCrop__drag-handle {
+  background: none;
+  border: none;
+}
+
+/* キーボードで選んだときも、つまみを塗りつぶさず、線の色だけを変える */
+.crop-dialog .ReactCrop__drag-handle:focus {
+  background: none;
+  outline: none;
+}
+
+/*
+ * 線は、枠線（border）や影（filter）を使わず、塗った形で描く。
+ * L 字は、塗った四角を clip-path で 1 つの L の形に切り抜く。2 本の帯を重ねると、
+ * 重なった角で縁のにじみが二重になり、濃い四角に見えるため
+ */
+.crop-dialog .ReactCrop__drag-handle::after {
+  --crop-color: var(--ink);
+  content: "";
+  position: absolute;
+  background: var(--crop-color);
+  pointer-events: none;
+}
+
+.crop-dialog .ReactCrop__drag-handle:focus-visible::after {
+  --crop-color: var(--teal);
+}
+
+/* 角: L 字 */
+.crop-dialog
+  .ReactCrop__drag-handle:is(.ord-nw, .ord-ne, .ord-se, .ord-sw)::after {
+  width: var(--crop-corner);
+  height: var(--crop-corner);
+}
+
+.crop-dialog .ReactCrop__drag-handle.ord-nw::after {
+  top: calc(50% - var(--crop-line) / 2);
+  left: calc(50% - var(--crop-line) / 2);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% var(--crop-line),
+    var(--crop-line) var(--crop-line),
+    var(--crop-line) 100%,
+    0 100%
+  );
+}
+
+.crop-dialog .ReactCrop__drag-handle.ord-ne::after {
+  top: calc(50% - var(--crop-line) / 2);
+  right: calc(50% - var(--crop-line) / 2);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    calc(100% - var(--crop-line)) 100%,
+    calc(100% - var(--crop-line)) var(--crop-line),
+    0 var(--crop-line)
+  );
+}
+
+.crop-dialog .ReactCrop__drag-handle.ord-se::after {
+  bottom: calc(50% - var(--crop-line) / 2);
+  right: calc(50% - var(--crop-line) / 2);
+  clip-path: polygon(
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 calc(100% - var(--crop-line)),
+    calc(100% - var(--crop-line)) calc(100% - var(--crop-line)),
+    calc(100% - var(--crop-line)) 0
+  );
+}
+
+.crop-dialog .ReactCrop__drag-handle.ord-sw::after {
+  bottom: calc(50% - var(--crop-line) / 2);
+  left: calc(50% - var(--crop-line) / 2);
+  clip-path: polygon(
+    0 0,
+    var(--crop-line) 0,
+    var(--crop-line) calc(100% - var(--crop-line)),
+    100% calc(100% - var(--crop-line)),
+    100% 100%,
+    0 100%
+  );
+}
+
+/* 辺: まっすぐな線 */
+.crop-dialog .ReactCrop__drag-handle:is(.ord-n, .ord-s)::after {
+  left: calc(50% - var(--crop-edge) / 2);
+  top: calc(50% - var(--crop-line) / 2);
+  width: var(--crop-edge);
+  height: var(--crop-line);
+}
+
+.crop-dialog .ReactCrop__drag-handle:is(.ord-e, .ord-w)::after {
+  top: calc(50% - var(--crop-edge) / 2);
+  left: calc(50% - var(--crop-line) / 2);
+  width: var(--crop-line);
+  height: var(--crop-edge);
+}
+
+/* react-image-crop は、指で操作する端末では辺のつまみを隠すので、出し直す（辺の線を見せるため） */
+@media (pointer: coarse) {
+  .crop-dialog
+    .ReactCrop
+    .ReactCrop__drag-handle:is(.ord-n, .ord-e, .ord-s, .ord-w) {
+    display: block;
+  }
 }
