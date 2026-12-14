@@ -20,7 +20,9 @@ type Props = {
  * みんなの「準備OK」を待つあいだの、下のボタンと、その上の参加者のアイコン（共有とふりかえり）。
  * つながっている人が全員押したら、サーバーが次に進める。
  * 押したかどうかはサーバーの状態（done）で決めるので、押したのに届かなかったときは、もう一度押せる。
- * ホストは、自分が押したあとなら、「待機中…」のボタンを 2 秒長押しして、そろうのを待たずに進められる
+ * ホストは、自分が押したあとなら、「待機中…」のボタンを 2 秒長押しして、そろうのを待たずに進められる。
+ * 押したあとは、「待機中…」の左の「取り消す」で、押していないことに戻せる（誤タップのため。ホストも同じ）。
+ * ホストの「待機中…」は長押しのボタンなので、短く押したら取り消す形にはせず、別のボタンにしている
  */
 export function ReadyActions({
   roomState,
@@ -41,6 +43,16 @@ export function ReadyActions({
         <ReadyPlayers players={players} />
       </div>
       {secondary}
+      {self?.done && (
+        <button
+          type="button"
+          className="btn ghost ready-cancel"
+          onClick={() => send({ type: "unready", step })}
+          disabled={!connected}
+        >
+          取り消す
+        </button>
+      )}
       {self?.isHost && self.done ? (
         <HoldButton
           disabled={!connected}

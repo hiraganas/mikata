@@ -223,11 +223,20 @@
   container-type: size;
 }
 
+.lobby-mode {
+  --mode-image-gain: 0px;
+}
+
+.lobby-mode:has(.lobby-prompt.viewer) {
+  --mode-image-gain: 63px;
+}
+
 /* モードの絵。3 枚を同じ大きさで置き、いまのモードだけをまん中に見せる（大きさが同じなので、切り替えても枠は動かない）。
    切り替えると、ふりかえりのカードのように横に動く。はみ出したぶんは切る（左右の矢印にかからず、スクロールバーも出ないように）。
    高さは、中身の高さに合わせて変える。スマホでは絵を大きく見せたいので、メンバーの 1 行目までが見えればよいことにし、
    2 行目から下はスクロールで見てもらう（--mode-image-rest は、そこまでの、絵のほかの部分の高さ）。
-   上限は、左右の矢印のあいだの幅（100cqw - 126px）に絵が収まる高さ */
+   上限は、左右の矢印のあいだの幅（100cqw - 126px）に絵が収まる高さ。
+   ホスト以外は、お題の欄（.lobby-prompt.viewer）が低いぶん（--mode-image-gain）、絵を大きくする */
 .mode-images {
   --mode-image-rest: 470px;
   display: grid;
@@ -235,7 +244,7 @@
   width: 100%;
   height: clamp(
     112px,
-    calc(100cqh - var(--mode-image-rest)),
+    calc(100cqh - var(--mode-image-rest) + var(--mode-image-gain)),
     min((100cqw - 126px) * 0.7, 260px)
   );
 }
@@ -279,12 +288,12 @@
   /* モードの枠を、左の列の下のほうまで広げ、そのぶん絵を大きくする（右の枠の高さには合わせない）。
      引いている高さは、モードの枠の、絵のほかの部分（見出し・説明・お題など） */
   .mode-images {
-    height: clamp(104px, 100cqh - 272px, 431px);
+    height: clamp(104px, 100cqh - 272px + var(--mode-image-gain), 431px);
   }
 
   /* Discord の部屋では、モードの上に Discord 設定があるぶんも引く */
   .lobby.discord-room .mode-images {
-    height: clamp(64px, 100cqh - 480px, 431px);
+    height: clamp(64px, 100cqh - 480px + var(--mode-image-gain), 431px);
   }
 }
 
@@ -359,7 +368,7 @@
    切り替えの上に「オススメ！」の吹き出し（高さ 26px）を出すので、その場所を上にあけておく。
    吹き出しの上の端は、切り替えの上の端から 23px 上（オレンジが枠の線と label の透明な border で 3px 下にあるため）。
    点線の下の 10px（.lobby-prompt の padding-top）とこの 17px で、吹き出しと点線のあいだを 4px あける。
-   どのボタンがオススメでも、ホストかどうかでも、同じ高さになる。
+   どのボタンがオススメでも、同じ高さになる（ホスト以外には吹き出しを出さないので、下の .viewer で詰める）。
    折り返したときは、吹き出しが「お題」にかからないよう、行の間を 26px あける（row-gap は折り返したときだけ効く） */
 .lobby-prompt-head {
   display: flex;
@@ -422,6 +431,40 @@
   margin-top: calc(var(--trim-top) - 11px);
   font-size: 14px;
   font-weight: 700;
+}
+
+/* ホスト以外には、「オススメ！」と下の 1 行を出さない。「お題」と切り替えを同じ高さにそろえ、
+   上（点線まで）と下（枠の端まで）の空きを、「お題」の左の余白（16px）とそろえる */
+.lobby-prompt.viewer {
+  padding-top: 16px;
+}
+
+.viewer .lobby-prompt-head {
+  row-gap: 8px;
+  padding-top: 0;
+}
+
+.viewer .lobby-prompt-title {
+  align-self: center;
+  margin-top: 0;
+}
+
+/* 「お題」の横の「（ホストが選択）」は、PC・横向きのタブレットだけで出す */
+.lobby-prompt-chooser {
+  display: none;
+}
+
+@media (min-width: 900px) and (orientation: landscape) {
+  .lobby-prompt-chooser {
+    display: inline;
+  }
+}
+
+/* 縦の短い画面では、枠の下の余白が 12px になる（上の .lobby .card）ので、足りないぶんを足す */
+@media (max-width: 899.98px) and (max-height: 789px), (max-height: 689px) {
+  .lobby-prompt.viewer {
+    margin-bottom: 4px;
+  }
 }
 
 /* 出し方が変わっても、高さを変えない（入力欄の高さにそろえる） */
@@ -563,29 +606,52 @@
   margin-bottom: 0;
 }
 
-.lobby-discord .hint {
-  margin: 0;
-}
-
-/* Bot（アプリ）がサーバーに入っているとき。終わったことなので青緑 */
+/* Bot（アプリ）の様子。サーバーに入っているときは、終わったことなので青緑 */
 .bot-status {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0;
+  /* 上のトグルの下まで文が伸びないよう、トグルの幅（56px）と、文とのあいだ（12px）を空ける */
+  padding-right: 68px;
   color: var(--teal);
   font-size: 13px;
   font-weight: 700;
 }
 
+/* アプリが追加されていない・権限が足りないとき */
+.bot-status.lacking {
+  color: var(--error);
+}
+
 .bot-status-icon {
   flex: none;
+  /* 画面の倍率によっては、画素に合わせる丸めで、文だけが上に寄って見える。そうならないよう、アイコンを少し上げる */
+  position: relative;
+  top: -0.3px;
+}
+
+/* 権限のポップアップを開く「？」。押しやすい大きさにし、上下は行を高くしないよう、行からはみ出させる */
+.bot-status-help {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -9px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
 }
 
 .bot-add {
   display: grid;
   justify-items: start;
-  gap: 6px;
+  /* 文とボタンの空きを、上の説明の文との空き（.lobby-discord の gap と、字の下の空き）とそろえる */
+  gap: 10px;
 }
 
 .bot-add .btn {

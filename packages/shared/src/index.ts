@@ -338,6 +338,49 @@ export const DISCORD_BOT_PERMISSIONS =
   (1 << 10) | (1 << 11) | (1 << 14) | (1 << 15);
 
 /**
+ * アクティビティを開いたチャンネルで、Bot が持っている権限。VC のチャットに送るには全部要る。
+ * null は、確かめられなかったもの（チャンネルが見えないと、Discord はほかの権限を教えない）
+ */
+export const DiscordBotPermissionsSchema = z.object({
+  /** チャンネルを見る */
+  viewChannel: z.boolean().nullable(),
+  /** 接続。VC のチャットには、これがないと送れない（Bot を追加するときには求めていないので、足りないときだけ画面に出す） */
+  connect: z.boolean().nullable(),
+  /** メッセージを送信 */
+  sendMessages: z.boolean().nullable(),
+  /** 埋め込みリンク */
+  embedLinks: z.boolean().nullable(),
+  /** ファイルを添付 */
+  attachFiles: z.boolean().nullable(),
+});
+
+export type DiscordBotPermissions = z.infer<typeof DiscordBotPermissionsSchema>;
+
+/** Bot の権限が足りないと分かっているか。まだ確かめていない・確かめられなかった（null）だけなら false */
+export function lacksBotPermission(
+  permissions: DiscordBotPermissions | null,
+): boolean {
+  return (
+    permissions !== null && Object.values(permissions).some((p) => p === false)
+  );
+}
+
+/**
+ * ふりかえりに進んだときに、写真とコメントを VC のチャットに送るか。
+ * Bot がサーバーにいない・権限が足りないと分かっているときは、送っても失敗するので送らない
+ */
+export function postsToDiscordChannel(
+  discord: NonNullable<RoomState["discord"]>,
+): boolean {
+  return (
+    discord.canPost &&
+    discord.postToChannel &&
+    discord.botInGuild !== false &&
+    !lacksBotPermission(discord.botPermissions)
+  );
+}
+
+/**
  * Bot（このアプリ）をサーバーに追加する Discord の画面の URL。
  * サーバーを選ばせず、いまのサーバーに、上の権限で追加する
  */
@@ -404,6 +447,8 @@ export type LeftPlayer = z.infer<typeof LeftPlayerSchema>;
 export const WatcherSchema = z.object({
   id: PlayerIdSchema,
   name: z.string(),
+  /** Discord のアイコンの URL（PlayerSchema の avatarUrl と同じ）。なければ、眠っている鳥の絵を出す */
+  avatarUrl: z.string().nullable(),
   /** 参加を希望しているか（空きができたときと、次のゲームが始まるときに、参加者になる） */
   waiting: z.boolean(),
 });
@@ -616,6 +661,8 @@ export const RoomStateSchema = z.object({
        * まだ確かめていないときと、Discord に確かめられなかったときは null
        */
       botInGuild: z.boolean().nullable(),
+      /** Bot の、アクティビティを開いたチャンネルでの権限。サーバーに入っていないとき・確かめられていないときは null */
+      botPermissions: DiscordBotPermissionsSchema.nullable(),
     })
     .nullable(),
   mode: ModeSchema,
@@ -698,7 +745,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   // lobby: Discord の部屋で、ホストが VC のチャットに送るかを選ぶ
   z.object({ type: z.literal("setChannelPost"), enabled: z.boolean() }),
   // lobby: Discord の部屋で、Bot がサーバーに入ったかを確かめ直してもらう（追加の画面から戻ったときなど）。
-  // 誰でも送れる。サーバーは短い間に何度も確かめない
+  // 観戦している人も送れる。画面が自動で送るので、サーバーはエラーを返さない。短い間に何度も確かめない
   z.object({ type: z.literal("checkDiscordBot") }),
   // lobby: ホストが「はじめる」を押す（posting に進む）
   z.object({ type: z.literal("start") }),
@@ -735,6 +782,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   // step は、押したときに画面に出ていた部屋の状態の step
   z.object({
     type: z.literal("ready"),
+    step: z.number().int().nonnegative(),
+  }),
+  // 「準備OK」の取り消し。押したあと、まだ次に進んでいなければ、押していないことに戻す（誤タップのため）。
+  // step は ready と同じ。いまの step と違えば（もう次に進んだ）、何もしない
+  z.object({
+    type: z.literal("unready"),
     step: z.number().int().nonnegative(),
   }),
   // reveal: リアクションを送る
