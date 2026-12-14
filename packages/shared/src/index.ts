@@ -782,6 +782,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("ready"),
     step: z.number().int().nonnegative(),
   }),
+  // 「準備OK」の取り消し。押したあと、まだ次に進んでいなければ、押していないことに戻す（誤タップのため）。
+  // step は ready と同じ。いまの step と違えば（もう次に進んだ）、何もしない
+  z.object({
+    type: z.literal("unready"),
+    step: z.number().int().nonnegative(),
+  }),
   // reveal: リアクションを送る
   z.object({ type: z.literal("reaction"), kind: ReactionKindSchema }),
   // reveal: カジュアルで、全部のコメントを開き終えた写真の、ほかの人のコメントに「！」をつける（on が true）か、取り消す（false）。
