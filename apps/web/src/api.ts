@@ -9,6 +9,7 @@ import {
   UploadPhotoResponseSchema,
 } from "@repo/shared";
 import type { Room } from "./room";
+import { loadClientId } from "./session";
 
 /** 画面にそのまま出せるメッセージを持つエラー */
 export class ApiError extends Error {}
@@ -44,7 +45,10 @@ const TOO_MANY_REQUESTS = 429;
 
 /** 部屋を作り、ホストとして参加する */
 export async function createRoom(name: PlayerName): Promise<Room> {
-  const res = await postJson("/api/rooms", { name });
+  const res = await postJson("/api/rooms", {
+    name,
+    clientId: loadClientId(),
+  });
   if (!res.ok) {
     const message =
       res.status === TOO_MANY_REQUESTS ? await serverMessage(res) : null;
@@ -62,12 +66,15 @@ export async function joinRoom(
   roomId: RoomId,
   name: PlayerName,
 ): Promise<Room> {
-  const res = await postJson(`/api/rooms/${roomId}/players`, { name });
+  const res = await postJson(`/api/rooms/${roomId}/players`, {
+    name,
+    clientId: loadClientId(),
+  });
   if (res.status === 404) {
     throw new ApiError("そのルーム ID の部屋は見つかりませんでした。");
   }
   if (res.status === 409 || res.status === TOO_MANY_REQUESTS) {
-    // 部屋がいっぱい・もう始まっている・短いあいだに送りすぎた
+    // 部屋がいっぱい・もう始まっている・ホストが再参加を許可していない・短いあいだに送りすぎた
     const message = await serverMessage(res);
     throw new ApiError(message ? `${message}。` : NETWORK_ERROR);
   }

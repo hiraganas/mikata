@@ -99,6 +99,30 @@
   font-size: 14px;
 }
 
+/* チェックボックスと文。押せる範囲を広くするため、行全体をラベルにする */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.check-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* キックの確認の「このルームでの再参加を許可しない」。説明の文とボタンのあいだに置く */
+.check-row.kick-ban {
+  margin: -8px 0 12px;
+}
+
 .confirm-actions {
   display: flex;
   gap: 10px;

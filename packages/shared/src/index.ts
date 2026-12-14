@@ -270,8 +270,20 @@ export const SessionTokenSchema = z.string().min(1).max(128);
 
 export type SessionToken = z.infer<typeof SessionTokenSchema>;
 
+/**
+ * ブラウザごとの ID（32 桁の 16 進数の乱数）。画面が作ってブラウザに保存し、部屋を作る・参加するときに送る。
+ * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないためだけに使う。ほかの参加者には送らない
+ */
+export const ClientIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+
+export type ClientId = z.infer<typeof ClientIdSchema>;
+
 /** POST /api/rooms（部屋を作る）と POST /api/rooms/:roomId/players（参加する）のリクエスト */
-export const JoinRequestSchema = z.object({ name: PlayerNameSchema });
+export const JoinRequestSchema = z.object({
+  name: PlayerNameSchema,
+  /** 前のバージョンの画面は送ってこないので、なくても受け付ける */
+  clientId: ClientIdSchema.optional(),
+});
 
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
 
@@ -666,8 +678,13 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), name: PlayerNameSchema }),
   // lobby: ホストがほかの参加者にホストを譲る
   z.object({ type: z.literal("transferHost"), playerId: PlayerIdSchema }),
-  // ホストがほかの参加者（lobby では、観戦している人も）を部屋から外す。ゲームの途中でもできる
-  z.object({ type: z.literal("kick"), playerId: PlayerIdSchema }),
+  // ホストがほかの参加者（lobby では、観戦している人も）を部屋から外す。ゲームの途中でもできる。
+  // ban が true なら、その人を、この部屋がなくなるまで入れないようにする
+  z.object({
+    type: z.literal("kick"),
+    playerId: PlayerIdSchema,
+    ban: z.boolean().default(false),
+  }),
   // lobby: 参加している人が、観戦に移る。参加を希望している観戦者が送ると、希望を取り消す
   z.object({ type: z.literal("watch") }),
   // lobby: 観戦している人が、参加に移る。部屋がいっぱいなら、参加を希望していることにし、空きができたら参加者になる

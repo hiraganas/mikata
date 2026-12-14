@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import {
   acceptReaction,
   acceptWithin,
+  type ClientId,
   type ClientMessage,
   ClientMessageSchema,
   CloseCode,
@@ -91,8 +92,8 @@ import {
  */
 type Attachment = { connectedAt: number } | { playerId: PlayerId };
 
-/** 参加できなかったときの理由 */
-export type JoinFailure = "full" | "started";
+/** 参加できなかったときの理由。banned は、ホストが「このルームでの再参加を許可しない」でキックした人 */
+export type JoinFailure = "full" | "started" | "banned";
 
 export type JoinResult =
   | { ok: true; value: JoinResponse }
@@ -294,6 +295,7 @@ type WatcherRow = {
   avatar: number | null;
   avatarUrl: string | null;
   discordUserId: string | null;
+  clientId: string | null;
   /** 参加を希望した時刻。希望していなければ（自分で観戦に移った人）null */
   waitingSince: number | null;
 };
@@ -450,6 +452,8 @@ export class Room extends DurableObject<Env> {
       addColumnIfMissing(sql, "players", "avatar_url", "TEXT");
       // 接続が切れた時刻（UNIX 時間のミリ秒。つながっていれば NULL）。待機とふりかえりで、退出したことにする時刻を決める
       addColumnIfMissing(sql, "players", "away_since", "INTEGER");
+      // ブラウザごとの ID（Web 版だけ）。キックした人を、もう一度入れないようにするとき（bans）に使う
+      addColumnIfMissing(sql, "players", "client_id", "TEXT");
       // 観戦している人（WatcherRow）。seq は観戦を始めた順。
       // waiting_since は参加を希望した時刻で、希望している人は、空きができたときと、次のゲームが始まるときに参加者に移す。
       // away_since は players と同じ
@@ -480,6 +484,10 @@ export class Room extends DurableObject<Env> {
         );
         sql.exec("DROP TABLE watchers_old");
       }
+      // players の client_id と同じ
+      addColumnIfMissing(sql, "watchers", "client_id", "TEXT");
+      // ホストが「このルームでの再参加を許可しない」でキックした人（banKey）。部屋がなくなるまで入れない
+      sql.exec("CREATE TABLE IF NOT EXISTS bans (key TEXT PRIMARY KEY)");
       // 投稿は 1 人 1 行（1 人 1 枚）。写真の画像は R2 に置き、ここには R2 のキー（photo_key）だけを置く。
       // 写真を選び直したら、id（投稿 ID）と photo_key を新しくする。reason は撮った理由を受け取るまで NULL。
       // display_order は見せる順で、commenting に進むときに、撮った理由まで投稿し終えた写真にだけ、ばらばらに付ける
@@ -545,12 +553,16 @@ export class Room extends DurableObject<Env> {
 
   // ---- 部屋の Worker（index.ts）から呼ぶ RPC ----
 
-  /** 参加者を足す。asHost は部屋を作った人のときだけ true にする */
+  /** 参加者を足す。asHost は部屋を作った人のときだけ true にする。clientId はブラウザごとの ID */
   async addPlayer(
     roomId: RoomId,
     name: PlayerName,
     asHost: boolean,
+    clientId: ClientId | null,
   ): Promise<JoinResult> {
+    if (clientId && this.isBanned(banKey({ clientId }))) {
+      return { ok: false, reason: "banned" };
+    }
     const room = this.readRoom();
     if (!room) {
       // 作った人が WebSocket でつながらないまま放っておかれても片付くよう、
@@ -576,13 +588,14 @@ export class Room extends DurableObject<Env> {
       asHost,
     );
     this.ctx.storage.sql.exec(
-      "INSERT INTO players (id, token, name, is_host, avatar, away_since) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO players (id, token, name, is_host, avatar, client_id, away_since) VALUES (?, ?, ?, ?, ?, ?, ?)",
       playerId,
       token,
       name,
       // みんなが観戦に移って参加者がいなければ、最初に参加した人がホストになる
       asHost || players.length === 0 ? 1 : 0,
       avatar,
+      clientId,
       // WebSocket でつながるまでは、接続が切れていることにする（つながらないままなら、退出したことにする）
       Date.now(),
     );
@@ -596,11 +609,15 @@ export class Room extends DurableObject<Env> {
    * - 前に入ったことがある人（同じ Discord のユーザー ID）は、同じ参加者（か観戦者）に戻す
    * - 待機中で空きがあれば参加者にする。部屋を開いた最初の人がホストになる
    * - ゲームの途中か、部屋がいっぱいなら、参加を希望している観戦者にする（次のゲームが始まるときなどに参加者に移す）
+   * - ホストが再参加を許可しなかった人は、観戦もできない
    */
   async joinDiscord(
     roomId: RoomId,
     input: DiscordJoinInput,
-  ): Promise<JoinResponse> {
+  ): Promise<JoinResult> {
+    if (this.isBanned(banKey({ discordUserId: input.discordUserId }))) {
+      return { ok: false, reason: "banned" };
+    }
     // 部屋を作って最初の人を入れるまでは await を挟まない（同時に開いた人がいても、最初の人がホストになるように）
     const created = !this.readRoom();
     if (created) {
@@ -633,7 +650,10 @@ export class Room extends DurableObject<Env> {
         player.id,
       );
       this.broadcastState();
-      return { roomId, playerId: player.id, token: player.token };
+      return {
+        ok: true,
+        value: { roomId, playerId: player.id, token: player.token },
+      };
     }
     const watcher = this.ctx.storage.sql
       .exec<{ id: string; token: string }>(
@@ -642,7 +662,10 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (watcher) {
-      return { roomId, playerId: watcher.id, token: watcher.token };
+      return {
+        ok: true,
+        value: { roomId, playerId: watcher.id, token: watcher.token },
+      };
     }
     const id = crypto.randomUUID();
     const token = randomToken();
@@ -676,7 +699,7 @@ export class Room extends DurableObject<Env> {
       this.broadcastState();
     }
     await this.syncAlarm();
-    return { roomId, playerId: id, token };
+    return { ok: true, value: { roomId, playerId: id, token } };
   }
 
   /**
@@ -1105,8 +1128,8 @@ export class Room extends DurableObject<Env> {
             ? pickDiscordAvatar(used)
             : pickAvatar(used, false);
       this.ctx.storage.sql.exec(
-        `INSERT INTO players (id, token, name, is_host, avatar, discord_user_id, avatar_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO players (id, token, name, is_host, avatar, discord_user_id, avatar_url, client_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         w.id,
         w.token,
         w.name,
@@ -1114,6 +1137,7 @@ export class Room extends DurableObject<Env> {
         avatar,
         w.discordUserId,
         w.avatarUrl,
+        w.clientId,
       );
       this.ctx.storage.sql.exec("DELETE FROM watchers WHERE id = ?", w.id);
     }
@@ -1256,7 +1280,7 @@ export class Room extends DurableObject<Env> {
         await this.transferHost(ws, sender, parsed.playerId);
         return;
       case "kick":
-        await this.kick(ws, sender, parsed.playerId);
+        await this.kick(ws, sender, parsed.playerId, parsed.ban);
         return;
       // 名前の変更・モードとお題の切り替えは、待機画面でだけできる
       case "rename":
@@ -2286,8 +2310,8 @@ export class Room extends DurableObject<Env> {
       );
     } else if (player && to === "watch") {
       this.ctx.storage.sql.exec(
-        `INSERT INTO watchers (id, token, discord_user_id, name, avatar_url, avatar)
-         SELECT id, token, discord_user_id, name, avatar_url, avatar FROM players WHERE id = ?`,
+        `INSERT INTO watchers (id, token, discord_user_id, name, avatar_url, avatar, client_id)
+         SELECT id, token, discord_user_id, name, avatar_url, avatar, client_id FROM players WHERE id = ?`,
         player.id,
       );
       this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", player.id);
@@ -2304,6 +2328,37 @@ export class Room extends DurableObject<Env> {
     }
     this.promoteWatchers();
     await this.commit();
+  }
+
+  /** ホストが「このルームでの再参加を許可しない」でキックした人か */
+  private isBanned(key: string): boolean {
+    return (
+      this.ctx.storage.sql
+        .exec("SELECT 1 FROM bans WHERE key = ?", key)
+        .toArray().length > 0
+    );
+  }
+
+  /** 参加者か観戦者を、この部屋がなくなるまで入れないようにする。部屋から外す前に呼ぶ */
+  private ban(id: PlayerId) {
+    const row = this.ctx.storage.sql
+      .exec<{ discord_user_id: string | null; client_id: string | null }>(
+        `SELECT discord_user_id, client_id FROM players WHERE id = ?1
+         UNION ALL SELECT discord_user_id, client_id FROM watchers WHERE id = ?1`,
+        id,
+      )
+      .toArray()[0];
+    const key = row?.discord_user_id
+      ? banKey({ discordUserId: row.discord_user_id })
+      : row?.client_id
+        ? banKey({ clientId: row.client_id })
+        : null;
+    if (key) {
+      this.ctx.storage.sql.exec(
+        "INSERT OR IGNORE INTO bans (key) VALUES (?)",
+        key,
+      );
+    }
   }
 
   /**
@@ -2333,8 +2388,14 @@ export class Room extends DurableObject<Env> {
    * ホストの「部屋からキック」。待機中だけでなく、ゲームの途中でもできる。
    * ゲームの途中では「退出」と同じく、外した人の写真・コメントを消すか残すかを決め、残った人で進める（removeFromRoom）。
    * 待機中は、観戦している人もキックできる（観戦に移って、キックを避けられないように）。
+   * ban なら、その人を、この部屋がなくなるまで入れないようにする
    */
-  private async kick(ws: WebSocket, sender: PlayerRow, targetId: PlayerId) {
+  private async kick(
+    ws: WebSocket,
+    sender: PlayerRow,
+    targetId: PlayerId,
+    ban: boolean,
+  ) {
     const room = this.readRoom();
     if (!room) return;
     const watcher =
@@ -2342,6 +2403,7 @@ export class Room extends DurableObject<Env> {
         ? this.readWatchers().find((w) => w.id === targetId)
         : undefined;
     if (watcher) {
+      if (ban) this.ban(watcher.id);
       await this.removeWatcher(
         watcher.id,
         CloseCode.Kicked,
@@ -2351,6 +2413,7 @@ export class Room extends DurableObject<Env> {
     }
     const target = this.hostActionTarget(ws, sender, targetId);
     if (!target) return;
+    if (ban) this.ban(target.id);
     if (room.phase === "lobby") {
       this.deletePlayer(target, CloseCode.Kicked, "部屋から外されました");
       await this.updateConnections();
@@ -2655,9 +2718,10 @@ export class Room extends DurableObject<Env> {
         avatar: number | null;
         avatar_url: string | null;
         discord_user_id: string | null;
+        client_id: string | null;
         waiting_since: number | null;
       }>(
-        `SELECT id, token, name, avatar, avatar_url, discord_user_id, waiting_since
+        `SELECT id, token, name, avatar, avatar_url, discord_user_id, client_id, waiting_since
          FROM watchers ORDER BY seq`,
       )
       .toArray()
@@ -2668,6 +2732,7 @@ export class Room extends DurableObject<Env> {
         avatar: r.avatar,
         avatarUrl: r.avatar_url,
         discordUserId: r.discord_user_id,
+        clientId: r.client_id,
         waitingSince: r.waiting_since,
       }));
   }
@@ -2707,6 +2772,15 @@ export class Room extends DurableObject<Env> {
       .toArray()[0];
     return row ? { id: row.id } : null;
   }
+}
+
+/** bans に入れる、人を見分けるキー。Discord ではユーザー ID、Web 版ではブラウザごとの ID を使う */
+function banKey(
+  person: { discordUserId: string } | { clientId: string },
+): string {
+  return "discordUserId" in person
+    ? `discord:${person.discordUserId}`
+    : `client:${person.clientId}`;
 }
 
 function toPlayerRow(row: PlayerSqlRow): PlayerRow {

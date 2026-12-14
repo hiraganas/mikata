@@ -31,7 +31,7 @@ type Props = {
   phase: Phase;
   /** ホストの「ホストを譲渡」と「部屋からキック」。ゲームの途中でもできる。ホストの画面では、ほかの人の行の右端に「…」を出す */
   onTransferHost: (playerId: PlayerId) => void;
-  onKick: (playerId: PlayerId) => void;
+  onKick: (playerId: PlayerId, ban: boolean) => void;
 };
 
 /** PC で、吹き出しを出す場所（ボタンの位置から、開いたときに決める） */
