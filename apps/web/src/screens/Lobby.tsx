@@ -298,8 +298,7 @@ export function Lobby({
 
         <section className="card lobby-mode" aria-labelledby="mode-title">
           <h2 id="mode-title" className="card-title">
-            モード{" "}
-            {!isHost && <span className="count">（ホストが選びます）</span>}
+            モード {!isHost && <span className="count">（ホストが選択）</span>}
           </h2>
           <div className="mode-switch">
             <button

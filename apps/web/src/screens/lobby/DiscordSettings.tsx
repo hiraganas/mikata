@@ -41,7 +41,7 @@ export function DiscordSettings({
     >
       <h2 id="discord-settings-title" className="card-title">
         Discord 設定{" "}
-        {!isHost && <span className="count">（ホストが選びます）</span>}
+        {!isHost && <span className="count">（ホストが選択）</span>}
       </h2>
       <div className="setting-row">
         <span id="channel-post-label" className="setting-label">
