@@ -388,6 +388,16 @@ export const LeftPlayerSchema = PlayerSchema.pick({
 
 export type LeftPlayer = z.infer<typeof LeftPlayerSchema>;
 
+/** 観戦している人。トークンは入れない */
+export const WatcherSchema = z.object({
+  id: PlayerIdSchema,
+  name: z.string(),
+  /** 参加を希望しているか（空きができたときと、次のゲームが始まるときに、参加者になる） */
+  waiting: z.boolean(),
+});
+
+export type Watcher = z.infer<typeof WatcherSchema>;
+
 // ---- 写真とコメント ----
 
 /**
@@ -575,10 +585,13 @@ export const RoomStateSchema = z.object({
   roomId: AnyRoomIdSchema,
   phase: PhaseSchema,
   /**
-   * 自分が観戦しているか。Discord の部屋で、ゲームの途中に開いた人（と、部屋がいっぱいで入れなかった人）。
-   * 観戦している人は players に入らず、reveal と result だけ見られる。次のゲームが始まるときに参加者になる
+   * 自分が観戦しているか。待機画面で「観戦に移動」を押した人と、Discord の部屋で、
+   * ゲームの途中に開いた人（と、部屋がいっぱいで入れなかった人）。
+   * 観戦している人は players に入らず、ゲームでは reveal と result だけ見られる
    */
   watching: z.boolean(),
+  /** 観戦している人。観戦を始めた順。lobby では全員、ほかのフェーズでは自分だけを入れる（ほかの人の画面には出さないため） */
+  watchers: z.array(WatcherSchema),
   /** Discord の部屋の設定。Web 版の部屋では null */
   discord: z
     .object({
@@ -653,8 +666,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), name: PlayerNameSchema }),
   // lobby: ホストがほかの参加者にホストを譲る
   z.object({ type: z.literal("transferHost"), playerId: PlayerIdSchema }),
-  // lobby: ホストがほかの参加者を部屋から外す
+  // ホストがほかの参加者（lobby では、観戦している人も）を部屋から外す。ゲームの途中でもできる
   z.object({ type: z.literal("kick"), playerId: PlayerIdSchema }),
+  // lobby: 参加している人が、観戦に移る。参加を希望している観戦者が送ると、希望を取り消す
+  z.object({ type: z.literal("watch") }),
+  // lobby: 観戦している人が、参加に移る。部屋がいっぱいなら、参加を希望していることにし、空きができたら参加者になる
+  z.object({ type: z.literal("play") }),
   // lobby: ホストがモードを選ぶ
   z.object({ type: z.literal("setMode"), mode: ModeSchema }),
   // lobby: ホストがお題の出し方を選ぶ

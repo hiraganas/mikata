@@ -18,6 +18,7 @@ import {
   hasTimeLimit,
   isSinglePhotoMode,
   keepsLeaverContributions,
+  nextHost,
   nextPhotoProgress,
   nextRevealProgress,
   photosToComment,
@@ -28,6 +29,7 @@ import {
   postingDeadline,
   postingPlayerIds,
   shuffle,
+  watchersToPromote,
 } from "./game";
 import {
   COMMENTING_TIME_LIMIT_PER_PHOTO_MS,
@@ -36,6 +38,41 @@ import {
 import type { RevealProgress } from "./roomState";
 
 const NOW = 1_000_000;
+
+describe("観戦と参加の切り替え", () => {
+  const players = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("ホストが観戦に移ったら、つながっている人のうち、一番先に入った人をホストにする", () => {
+    expect(nextHost(players, new Set(["b", "c"]))).toBe("b");
+    expect(nextHost(players, new Set(["c"]))).toBe("c");
+  });
+
+  it("誰もつながっていなければ一番先に入った人、誰もいなければ null", () => {
+    expect(nextHost(players, new Set())).toBe("a");
+    expect(nextHost([], new Set(["a"]))).toBeNull();
+  });
+
+  const watchers = [
+    { id: "w1", waitingSince: 30 },
+    { id: "w2", waitingSince: null },
+    { id: "w3", waitingSince: 10 },
+    { id: "w4", waitingSince: 20 },
+  ];
+  const ids = (connected: string[], vacancies: number) =>
+    watchersToPromote(watchers, new Set(connected), vacancies).map((w) => w.id);
+
+  it("参加を希望している人だけを、希望した順に、空きの数まで参加者に移す", () => {
+    const all = watchers.map((w) => w.id);
+    expect(ids(all, 2)).toEqual(["w3", "w4"]);
+    expect(ids(all, 8)).toEqual(["w3", "w4", "w1"]);
+    expect(ids(all, 0)).toEqual([]);
+    expect(ids(all, -1)).toEqual([]);
+  });
+
+  it("つながっていない人は飛ばす", () => {
+    expect(ids(["w1", "w4"], 1)).toEqual(["w4"]);
+  });
+});
 
 describe("制限時間", () => {
   it("アイデアハックだけ、制限時間がない", () => {

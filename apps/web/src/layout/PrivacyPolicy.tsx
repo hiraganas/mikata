@@ -21,7 +21,7 @@ const CLOUDFLARE_PRIVACY_URL = "https://www.cloudflare.com/privacypolicy/";
 /** Discord のプライバシーポリシー */
 const DISCORD_PRIVACY_URL = "https://discord.com/privacy";
 const ENACTED_ON = "2026年12月10日";
-export const PRIVACY_UPDATED_ON = "2026年12月12日";
+export const PRIVACY_UPDATED_ON = "2026年12月14日";
 
 /** ほかのサイトへのリンク。新しいタブで開き、このアプリの情報を渡さない */
 export function ExternalLink({
@@ -113,7 +113,7 @@ export function PrivacyPolicy() {
         <ul>
           <li>
             <strong>同じ部屋の参加者</strong>
-            ：名前とアバターは、部屋に入ったときから見えます。ホストが書いたお題は、ゲームが始まってから見えます。写真は、コメントの段階から見えます。撮った理由・誰が撮ったか・コメントは、「共有」で開かれるまで、本人以外には送りません。コメントについた「！」の数は、「共有」でコメントが開かれたときから見えます。誰がつけたかは、ほかの人には送りません。
+            ：名前とアバターは、部屋に入ったときから見えます（観戦している人の名前は、待機画面で見えます。観戦している人も、「共有」から写真やコメントを見られます）。ホストが書いたお題は、ゲームが始まってから見えます。写真は、コメントの段階から見えます。撮った理由・誰が撮ったか・コメントは、「共有」で開かれるまで、本人以外には送りません。コメントについた「！」の数は、「共有」でコメントが開かれたときから見えます。誰がつけたかは、ほかの人には送りません。
           </li>
           <li>
             <strong>部屋の外の人</strong>

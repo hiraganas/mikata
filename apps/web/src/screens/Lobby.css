@@ -22,13 +22,13 @@
 }
 
 /* 待機画面の枠は、ほかの画面の枠（12px）より内側の余白を広くする */
-.lobby > .card {
+.lobby .card {
   padding: 16px;
 }
 
 /* 縦の短い画面では、スクロールが増えないよう、上下は広げない */
 @media (max-width: 899.98px) and (max-height: 789px), (max-height: 689px) {
-  .lobby > .card {
+  .lobby .card {
     padding-block: 12px;
   }
 }
@@ -61,9 +61,52 @@
     grid-area: mode;
   }
 
-  .lobby-members {
+  .lobby-people {
     grid-area: members;
   }
+}
+
+/* メンバー・参加と観戦の切り替え・観戦者 */
+.lobby-people {
+  --member-height: 40px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) and (orientation: landscape) {
+  .lobby-people {
+    --member-height: 52px;
+  }
+}
+
+.lobby-switch {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* 背景は、投稿画面の「選び直す」と同じ色にする（.btn.ghost の透明な背景を上書きする） */
+.lobby-switch .btn.ghost {
+  gap: 4px;
+  background: var(--field-bg);
+}
+
+/* マウスを乗せたら、色を少し暗くする（PC だけ） */
+@media (hover: hover) and (pointer: fine) {
+  .lobby-switch .btn.ghost:not(:disabled):hover {
+    background-color: color-mix(in srgb, var(--field-bg), black 6%);
+  }
+}
+
+/* 観戦者の枠。はじめから 1 人ぶんの高さを確保し、増えたら（2 列で）下に伸ばす */
+.watchers-empty {
+  display: grid;
+  place-items: center;
+  height: var(--member-height);
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* アイコンだけの丸いボタン（モードの切り替え） */
@@ -413,7 +456,7 @@
 }
 
 .member {
-  height: 40px;
+  height: var(--member-height);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -422,23 +465,25 @@
   font-size: 14px;
 }
 
+/* 参加を希望しているしるし。アイコンだけなので、丸く見えるよう余白をそろえる */
+.lobby-watchers .member .badge:has(svg) {
+  padding: 3px;
+}
+
 .member.empty {
   color: var(--muted);
   font-size: 13px;
 }
 
 @media (min-width: 900px) and (orientation: landscape) {
-  .member {
-    height: 52px;
-  }
-
   /* 下の @container で、参加者の枠の幅を見るため */
-  .lobby-members {
+  .lobby-members,
+  .lobby-watchers {
     container: lobby-members / inline-size;
   }
 
   /* PC で、10 文字の名前・ホストのアイコン・編集ボタンが全部入る幅があるときは、行の中身を大きくする。
-     行の高さ（52px）は変えないので、枠の高さは変わらない。幅が足りないときは、名前が切れないよう小さいまま */
+     行の高さ（--member-height）は変えないので、枠の高さは変わらない。幅が足りないときは、名前が切れないよう小さいまま */
   @container lobby-members (min-width: 560px) {
     .member {
       gap: 8px;

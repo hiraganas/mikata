@@ -8,11 +8,22 @@ import "./ExitButton.css";
 type Props = {
   /** いまのフェーズ。ゲームの途中なら、確認のポップアップの文を変える */
   phase: Phase;
+  /** 観戦しているか。観戦している人は写真もコメントも出していないので、説明の文を変える */
+  watching: boolean;
   onExit: () => void;
 };
 
 /** 確認のポップアップの見出しと説明。抜けた人の写真とコメントを消すか残すかは、サーバーの決まりと同じ（#149） */
-function confirmText(phase: Phase): { title: string; text: string } {
+function confirmText(
+  phase: Phase,
+  watching: boolean,
+): { title: string; text: string } {
+  if (watching && phase !== "lobby") {
+    return {
+      title: "観戦をやめて、退出しますか？",
+      text: "待機画面に戻るまで、このルームには入り直せません。",
+    };
+  }
   switch (phase) {
     case "lobby":
       return {
@@ -39,11 +50,11 @@ function confirmText(phase: Phase): { title: string; text: string } {
  * 待機画面だけでなく、ゲームの途中でも出す（#149）。
  * ポップアップはブラウザ標準の confirm() ではなく、<dialog> を自分たちの見た目で出す
  */
-export function ExitButton({ phase, onExit }: Props) {
+export function ExitButton({ phase, watching, onExit }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const close = () => dialogRef.current?.close();
   const backdrop = useBackdropClose(close);
-  const { title, text } = confirmText(phase);
+  const { title, text } = confirmText(phase, watching);
 
   return (
     <>

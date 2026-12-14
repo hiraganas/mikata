@@ -23,6 +23,7 @@ import { useHiddenMagnifiers } from "../photo/useHiddenMagnifiers";
 import type { Room } from "../room";
 import { CommentCard } from "./CommentCard";
 import { ReadyActions } from "./ReadyActions";
+import { nextGameNote } from "./Watching";
 import "./Result.css";
 import { useResultChannelPost } from "./useResultChannelPost";
 
@@ -241,7 +242,7 @@ export function Result({ room, roomState, connected, send }: Props) {
           </p>
         )}
         {roomState?.watching && (
-          <p className="hint">観戦中です。次のゲームから参加できます。</p>
+          <p className="hint">観戦中です。{nextGameNote(roomState)}</p>
         )}
         {photos.length === 0 && (
           <p className="placeholder">写真が出されませんでした。</p>
