@@ -24,7 +24,6 @@ import {
   Link,
   Share,
 } from "lucide-react";
-import waitingArt from "../assets/avatar-waiting.webp";
 import { Avatar } from "../avatar/Avatar";
 import { hostFirst, PlayerBadges } from "../avatar/PlayerBadges";
 import { isOverLimit } from "../form/LimitedTextarea";
@@ -419,7 +418,7 @@ export function Lobby({
                 ) : (
                   // biome-ignore lint/suspicious/noArrayIndexKey: 枠の位置そのものが key
                   <li key={i} className="member empty">
-                    <WaitingAvatar />
+                    <Avatar index={null} />
                     待機中…
                   </li>
                 ),
@@ -474,7 +473,7 @@ export function Lobby({
                   const isMe = w.id === room.playerId;
                   return (
                     <li key={w.id} className={isMe ? "member me" : "member"}>
-                      <WaitingAvatar />
+                      <Avatar index={null} url={w.avatarUrl} />
                       <span className="member-name">{w.name}</span>
                       {isMe && (
                         <span className="badge muted me-badge">あなた</span>
@@ -504,20 +503,5 @@ export function Lobby({
         </div>
       </div>
     </Screen>
-  );
-}
-
-/** 眠っている鳥の絵。空いている枠と、観戦している人に出す。大きさは、参加している人のアバター（.avatar）とそろえる */
-function WaitingAvatar() {
-  return (
-    <img
-      src={waitingArt}
-      alt=""
-      aria-hidden="true"
-      width={28}
-      height={28}
-      className="avatar"
-      draggable={false}
-    />
   );
 }

@@ -447,6 +447,8 @@ export type LeftPlayer = z.infer<typeof LeftPlayerSchema>;
 export const WatcherSchema = z.object({
   id: PlayerIdSchema,
   name: z.string(),
+  /** Discord のアイコンの URL（PlayerSchema の avatarUrl と同じ）。なければ、眠っている鳥の絵を出す */
+  avatarUrl: z.string().nullable(),
   /** 参加を希望しているか（空きができたときと、次のゲームが始まるときに、参加者になる） */
   waiting: z.boolean(),
 });
