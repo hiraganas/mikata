@@ -127,7 +127,6 @@ export function CropDialog({
           minWidth={CROP_MIN_SIZE}
           minHeight={CROP_MIN_SIZE}
           keepSelection
-          ruleOfThirds
           ariaLabels={ARIA_LABELS}
           disabled={busy}
         >
