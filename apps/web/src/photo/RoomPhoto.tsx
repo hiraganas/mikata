@@ -156,7 +156,8 @@ export function RoomPhoto({
   // 前の写真の読み込みの結果は使わない
   const current = loaded?.postId === postId ? loaded : null;
   const ratio = aspect?.postId === postId ? aspect.ratio : null;
-  const canZoom = !expandable && !!current && "url" in current;
+  const ready = !!current && "url" in current;
+  const canZoom = !expandable && ready;
   const {
     zoom,
     scale,
@@ -169,6 +170,7 @@ export function RoomPhoto({
     frameRef,
     boxRef,
     postId,
+    loaded: ready,
     enabled: canZoom,
     picking: !!onPick,
     // 虫眼鏡を置くときは、拡大したときに、写真の端より外にも動かせるようにする（レンズを写真の端まで届かせる）
@@ -319,7 +321,7 @@ export function RoomPhoto({
           </button>
         </div>
       )}
-      {expandable && current && "url" in current && (
+      {expandable && ready && (
         <>
           {/* 写真全体を覆う透明なボタン。押したら、画面いっぱいに出す */}
           <button

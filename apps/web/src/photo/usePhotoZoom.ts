@@ -60,7 +60,9 @@ type Options = {
   boxRef: RefObject<HTMLDivElement | null>;
   /** 写真が変わったら、拡大を戻す */
   postId: PostId;
-  /** false なら、拡大を受け付けない */
+  /** 写真を読み込めたか。読み込めるまでは、測らない */
+  loaded: boolean;
+  /** false なら、拡大を受け付けない（写真を読み込めていても。fitMagnifiers で絵を枠に収めるのは、拡大できなくても行う） */
   enabled: boolean;
   /** 虫眼鏡を置いているか。置いているときは、1 本指では動かさない（マウスのドラッグでは動かす） */
   picking: boolean;
@@ -129,6 +131,7 @@ export function usePhotoZoom({
   frameRef,
   boxRef,
   postId,
+  loaded,
   enabled,
   picking,
   onPinchStart,
@@ -143,7 +146,7 @@ export function usePhotoZoom({
     base: 1,
     animate: false,
   });
-  const current = state.postId === postId && enabled;
+  const current = state.postId === postId && loaded;
   const zoom = current ? state.zoom : NO_ZOOM;
   const base = current ? state.base : 1;
   const animate = current && state.animate;
@@ -272,7 +275,7 @@ export function usePhotoZoom({
   const measuredFor = useRef<PostId | null>(null);
   // 描くたびに測る（虫眼鏡の絵は子の要素なので、依存に書けない）
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!loaded) return;
     const z = zoomRef.current;
     const geo = geometry(z.scale > 1);
     if (!geo) return;
@@ -292,11 +295,11 @@ export function usePhotoZoom({
 
   useEffect(() => {
     const frame = frameRef.current;
-    if (!frame || !enabled) return;
+    if (!frame || !loaded) return;
     const observer = new ResizeObserver(() => onResize());
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [frameRef, enabled]);
+  }, [frameRef, loaded]);
 
   // 指（タッチ）。preventDefault で画面のスクロールと拡大を止めたいので、passive でない listener を付ける
   useEffect(() => {
