@@ -411,9 +411,23 @@ async function drawPhoto(
       : [],
   );
   const loaded = await loadMagnifiers(marks);
-  // はみ出していれば写真を小さくし、写真と絵を合わせた範囲を、枠の真ん中に置く。
+  // はみ出していれば写真を小さくし、写真のまわりに余白を空けて、枠の真ん中に置く。
+  // 余白は、絵がいちばん大きくはみ出した向きの幅に合わせて、上下左右とも同じにする（写真が片寄って見えないように）。
   // 虫眼鏡の大きさは写真の大きさに合わせて変わるので、写真と一緒に同じ割合で小さくなる
-  const bounds = magnifiersBounds(loaded, { x: 0, y: 0, w, h });
+  const out = magnifiersBounds(loaded, { x: 0, y: 0, w, h });
+  const margin = Math.max(
+    0,
+    -out.x,
+    -out.y,
+    out.x + out.w - w,
+    out.y + out.h - h,
+  );
+  const bounds = {
+    x: -margin,
+    y: -margin,
+    w: w + margin * 2,
+    h: h + margin * 2,
+  };
   const fit = Math.min(1, frame.w / bounds.w, frame.h / bounds.h);
   const photoRect = {
     x: frame.x + (frame.w - bounds.w * fit) / 2 - bounds.x * fit,
