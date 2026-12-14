@@ -17,6 +17,12 @@
   height: auto;
 }
 
+/* みんながどこまで終わったか */
+.watching-progress {
+  width: min(400px, 100%);
+  text-align: left;
+}
+
 .watching-icon {
   width: 40px;
   height: 40px;

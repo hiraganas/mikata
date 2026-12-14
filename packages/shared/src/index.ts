@@ -384,6 +384,17 @@ export const PlayerSchema = z.object({
    * commenting は最後の写真で「次へ」を押したこと、reveal と result は「準備OK」を押したこと。ほかのフェーズでは false
    */
   done: z.boolean(),
+  /**
+   * commenting で、まだ書き終えていない人が、いま何枚目の写真にコメントを書いているか
+   * （number は 1 から、total はその人がコメントする写真の数）。ほかのときは null。
+   * 番号だけを送り、どの写真かは送らない
+   */
+  commentingPhoto: z
+    .object({
+      number: z.number().int().positive(),
+      total: z.number().int().positive(),
+    })
+    .nullable(),
 });
 
 export type Player = z.infer<typeof PlayerSchema>;
@@ -714,6 +725,9 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   }),
   // commenting: 前に書いたコメントを消す（書き直して空にしたとき。コメントなしにする）
   z.object({ type: z.literal("deleteComment"), postId: PostIdSchema }),
+  // commenting: いまコメントを書いている写真を知らせる。ほかの人に「1 / 3 枚目」と出すため。
+  // 写真を出したとき・つなぎ直したときに、画面が自動で送る
+  z.object({ type: z.literal("viewPhoto"), postId: PostIdSchema }),
   // commenting: 最後の写真で「次へ」を押した（書き直しのときは、書き直し終えた）
   z.object({ type: z.literal("finishCommenting") }),
   // commenting: 書き終えたあとで、書き直すために戻る（書き終えていないことに戻す）。

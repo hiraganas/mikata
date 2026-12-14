@@ -51,6 +51,7 @@
   - 退出のあとで、つながっている参加者が 0 人になったら、進めずにすぐ片付ける（`cleanup`。下の「後片付け」）。
   - 投稿・コメント・ひっくり返しのあいだの退出で、退出していない参加者（切断中の人も数える）が 1 人だけになったら、ゲームを終えてすぐ片付ける（`game.ts` の `endsAfterLeave`）。残った人の接続は `CloseCode.GameOver` で閉じ、画面にポップアップを出してもらう。
 - **投稿し終えたあとの「選び直す」は、`posting_editing` の表に置く**（`room.ts` の `resumePosting`）。投稿（`posts`）は消さずに、終えていないことにだけする。投稿し直したら（`post`）表から消し、`commenting` に進むときにも全部消す（選び直している途中の人も、前の投稿で進む）。
+- **コメントで何枚目を書いているかは、画面が `viewPhoto` で知らせ、`commenting_photo` の表に投稿 ID で置く。** 写真を出したときとつなぎ直したときに画面が自動で送るので、受け付けないときもエラーは返さない。ほかの人には、番号と枚数（`players` の `commentingPhoto`）だけを送り、どの写真かは送らない。
 - **アイデアハックの、ホストの写真 1 枚だけのゲーム**（決まりごとはルートの `CLAUDE.md` の「モード」）は、`game.ts` の `isSinglePhotoMode` で分ける。写真を送れるのはホストだけ（`canUploadPhoto`）、投稿で待つのもホストだけ（`postingPlayerIds`）、ホストも自分の写真にコメントする（`commentsOnPhoto`）。
   - 投稿のあいだにホストが変わったら、前のホストの写真を消す（`room.ts` の `dropNonHostPosts`。譲渡と、Discord でホストを移したとき）。
   - 投稿・コメントのあいだに写真を投稿した人が抜けたら、`beginNextGame(room, "lobby")` で待機に戻す（`abortsAfterPosterLeaves`）。画面で理由を出せるよう、部屋の状態より先に `{ type: "notice", notice: "posterLeft" }` を送る。

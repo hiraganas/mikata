@@ -6,6 +6,7 @@ import {
   type Mode,
   type Phase,
   type Photo,
+  type Player,
   type PlayerId,
   type PostId,
   type PromptStyle,
@@ -80,6 +81,8 @@ export type RoomData = {
   postingEditingIds: ReadonlySet<PlayerId>;
   /** commenting で、最後の写真で「次へ」を押した参加者 */
   commentingDoneIds: ReadonlySet<PlayerId>;
+  /** commenting で、参加者がいまコメントを書いている写真。まだ知らせが届いていない人は入れない */
+  commentingPhotos: ReadonlyMap<PlayerId, PostId>;
   /** reveal（いまの写真）と result（「もう一度」）で、「準備OK」を押した参加者 */
   readyIds: ReadonlySet<PlayerId>;
   /** reveal のときだけ入れる */
@@ -99,7 +102,7 @@ export type RoomData = {
  * - 自分の写真は、自分の commenting には出さない（アイデアハックでは、ホストの写真 1 枚に、ホストもコメントするので出す）
  * - ホストが書いたお題は、lobby ではホストにだけ送る（ほかの人には posting で初めて見せる）
  * viewerId が参加者でなければ、観戦している人として作る。
- * 観戦している人には、reveal と result の写真だけを送る
+ * 観戦している人には、写真は reveal と result のあいだだけ送る（みんなの進み具合は、ほかのフェーズでも送る）
  */
 export function roomStateFor(viewerId: PlayerId, room: RoomData): RoomState {
   const watching = !room.players.some((p) => p.id === viewerId);
@@ -127,6 +130,7 @@ export function roomStateFor(viewerId: PlayerId, room: RoomData): RoomState {
       // 待機とふりかえりでは「切断中」を出さない（切れたままなら、少し待ってから退出したことにする）
       connected: leavesOnDisconnect(room.phase) || room.connectedIds.has(p.id),
       done: isDone(room, p.id),
+      commentingPhoto: commentingPhotoOf(room, p.id),
     })),
     leftPlayers: room.leftPlayers.map((p) => ({
       id: p.id,
@@ -182,6 +186,23 @@ function isDone(room: RoomData, playerId: PlayerId): boolean {
     default:
       return false;
   }
+}
+
+/** commenting で、playerId の人がいま何枚目を書いているか。書き終えた人と、ほかのフェーズでは null */
+function commentingPhotoOf(
+  room: RoomData,
+  playerId: PlayerId,
+): Player["commentingPhoto"] {
+  if (room.phase !== "commenting" || isDone(room, playerId)) return null;
+  const photos = room.posts.filter((p) =>
+    commentsOnPhoto(room.mode, p.authorId, playerId),
+  );
+  if (photos.length === 0) return null;
+  // 知らせが届く前と、見ていた写真が消えたとき（撮った人が抜けた）は、知らせが届くまで 1 枚目にする
+  const index = photos.findIndex(
+    (p) => p.id === room.commentingPhotos.get(playerId),
+  );
+  return { number: Math.max(0, index) + 1, total: photos.length };
 }
 
 function commentsOf(

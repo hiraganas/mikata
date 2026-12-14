@@ -259,12 +259,7 @@ function PostingHostWait({
         ホストが写真を投稿したら、その写真にみんなでコメントします。
       </p>
       <section className="card">
-        <PlayerProgress
-          players={roomState.players.filter((p) => p.isHost)}
-          me={me}
-          doneLabel="投稿済み"
-          workingLabel="考え中…"
-        />
+        <PlayerProgress roomState={roomState} me={me} />
       </section>
     </Screen>
   );
@@ -333,12 +328,7 @@ function PostingWait({
           </div>
         )}
         <section className="card wait-side">
-          <PlayerProgress
-            players={roomState.players}
-            me={room.playerId}
-            doneLabel="投稿済み"
-            workingLabel="考え中…"
-          />
+          <PlayerProgress roomState={roomState} me={room.playerId} />
         </section>
       </div>
     </Screen>

@@ -532,6 +532,10 @@ export class Room extends DurableObject<Env> {
       sql.exec(
         "CREATE TABLE IF NOT EXISTS commenting_done (player_id TEXT PRIMARY KEY)",
       );
+      // commenting で、参加者がいまコメントを書いている写真（投稿 ID）。みんなの進み具合に何枚目かを出すため
+      sql.exec(
+        "CREATE TABLE IF NOT EXISTS commenting_photo (player_id TEXT PRIMARY KEY, post_id TEXT NOT NULL)",
+      );
       // posting で、投稿し終えたあとに「選び直す」を押し、投稿し直している参加者。投稿し直すまでは、終えていないことにする
       sql.exec(
         "CREATE TABLE IF NOT EXISTS posting_editing (player_id TEXT PRIMARY KEY)",
@@ -859,6 +863,10 @@ export class Room extends DurableObject<Env> {
     );
     this.ctx.storage.sql.exec(
       "DELETE FROM commenting_done WHERE player_id = ?",
+      playerId,
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM commenting_photo WHERE player_id = ?",
       playerId,
     );
     this.ctx.storage.sql.exec(
@@ -1303,6 +1311,9 @@ export class Room extends DurableObject<Env> {
       case "deleteComment":
         this.deleteComment(ws, sender, parsed.postId);
         return;
+      case "viewPhoto":
+        this.viewPhoto(sender, parsed.postId);
+        return;
       case "finishCommenting":
         await this.finishCommenting(ws, sender);
         return;
@@ -1489,6 +1500,36 @@ export class Room extends DurableObject<Env> {
     );
     // 自分のコメント（myComments）が変わるので送る。ほかの人に届く状態は変わらない
     this.broadcastState();
+  }
+
+  /**
+   * commenting: いまコメントを書いている写真を覚え、みんなの進み具合に出す。
+   * 画面が自動で送るので、受け付けないときもエラーは返さない
+   */
+  private viewPhoto(sender: PlayerRow, postId: PostId) {
+    const room = this.readRoom();
+    if (room?.phase !== "commenting") return;
+    const post = this.readGamePosts().find((p) => p.id === postId);
+    if (!post || !commentsOnPhoto(room.mode, post.authorId, sender.id)) return;
+    if (this.readCommentingPhotos().get(sender.id) === postId) return;
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO commenting_photo (player_id, post_id) VALUES (?, ?)",
+      sender.id,
+      postId,
+    );
+    this.broadcastState();
+  }
+
+  /** commenting で、参加者がいまコメントを書いている写真 */
+  private readCommentingPhotos(): Map<PlayerId, PostId> {
+    return new Map(
+      this.ctx.storage.sql
+        .exec<{ player_id: string; post_id: string }>(
+          "SELECT player_id, post_id FROM commenting_photo",
+        )
+        .toArray()
+        .map((r) => [r.player_id, r.post_id]),
+    );
   }
 
   /**
@@ -1750,6 +1791,7 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM comments");
     this.ctx.storage.sql.exec("DELETE FROM exclamations");
     this.ctx.storage.sql.exec("DELETE FROM commenting_done");
+    this.ctx.storage.sql.exec("DELETE FROM commenting_photo");
     this.ctx.storage.sql.exec("DELETE FROM posting_editing");
     // 前のゲームで抜けた人の写真とコメントも消えたので、名前とアバターもいらない
     this.ctx.storage.sql.exec("DELETE FROM left_players");
@@ -2559,6 +2601,7 @@ export class Room extends DurableObject<Env> {
           .toArray()
           .map((r) => r.player_id),
       ),
+      commentingPhotos: this.readCommentingPhotos(),
       readyIds: this.readReadyIds(),
       reveal: room.phase === "reveal" ? room.reveal : null,
       awaitingNextGame: room.awaitingNextGame,
