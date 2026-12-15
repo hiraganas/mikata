@@ -369,6 +369,15 @@ export const DiscordConfigResponseSchema = z.object({
 
 export type DiscordConfigResponse = z.infer<typeof DiscordConfigResponseSchema>;
 
+/**
+ * POST /api/rooms/:roomId/card-link の答え。視点カードの画像を置いた、Discord の CDN の URL。
+ * 画面は、これを Discord の外のブラウザで開く
+ */
+export const CardLinkResponseSchema = z.object({
+  url: z.string().startsWith("https://cdn.discordapp.com/"),
+});
+export type CardLinkResponse = z.infer<typeof CardLinkResponseSchema>;
+
 /** POST /api/discord/token のリクエスト。SDK の authorize でもらったコード */
 export const DiscordTokenRequestSchema = z.object({
   code: z.string().min(1).max(512),

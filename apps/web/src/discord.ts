@@ -1,5 +1,6 @@
 import type { DiscordSDK } from "@discord/embedded-app-sdk";
 import {
+  CardLinkResponseSchema,
   DISCORD_ROOM_CAPACITY,
   DiscordConfigResponseSchema,
   DiscordTokenResponseSchema,
@@ -211,6 +212,38 @@ export async function openBotInstall(session: DiscordSession): Promise<void> {
   await session.sdk.commands
     .openExternalLink({ url: discordBotInstallUrl(session.clientId, guildId) })
     .catch(() => {});
+}
+
+/**
+ * 視点カードの画像を、Discord の外のブラウザで開く（そこで保存してもらう）。
+ * Discord の中では画像を端末に保存できず、Bot からの DM は、Bot と同じサーバーにいる人にしか届かないため。
+ * サーバーが、本人のアクセストークンで画像を Discord の CDN に置き（一時的な URL）、その URL を openExternalLink で開く
+ * （Discord が、開いてよいかを聞く）。openExternalLink は、スマホの Discord でも使える
+ */
+export async function openCardInBrowser(
+  room: Room,
+  image: Blob,
+): Promise<void> {
+  const session = await discordSession();
+  const res = await request(`/api/rooms/${room.roomId}/card-link`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${room.token}`,
+      "X-Discord-Token": session.accessToken,
+      "Content-Type": "image/jpeg",
+    },
+    body: image,
+  });
+  if (!res.ok) {
+    throw new ApiError(
+      await errorMessage(
+        res,
+        "画像を開けませんでした。もう一度試してください。",
+      ),
+    );
+  }
+  const { url } = CardLinkResponseSchema.parse(await res.json());
+  await session.sdk.commands.openExternalLink({ url });
 }
 
 /** Discord の CDN（アイコンの画像）の URL を、アクティビティの中で読める URL にする */

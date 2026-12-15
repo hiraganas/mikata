@@ -1,5 +1,6 @@
 import {
   AnyRoomIdSchema,
+  type CardLinkResponse,
   type DiscordConfigResponse,
   DiscordJoinRequestSchema,
   DiscordTokenRequestSchema,
@@ -37,6 +38,8 @@ import {
   openDmChannel,
   playerNameOf,
   postChannelMessage,
+  SUMMARY_FILENAME,
+  uploadActivityAttachment,
 } from "./discord";
 import {
   fitsPhotoSize,
@@ -326,6 +329,7 @@ const DISCORD_UNAVAILABLE =
   "Discord につながりませんでした。もう一度試してください";
 const RESULT_POST_CLOSED = "いまは VC のチャットに送れません";
 const DM_CLOSED = "いまは DM に送れません";
+const CARD_LINK_CLOSED = "いまは画像を開けません";
 const DM_REFUSAL_MESSAGES: Record<DmRefusal, string> = {
   noGuild:
     "DM を送信する権限がありません。「ミカタ！」のアプリをサーバーに追加すると送れます",
@@ -426,6 +430,39 @@ app.post("/api/rooms/:roomId/dm-image", async (c) => {
     return c.json(error(DISCORD_UNAVAILABLE), 502);
   }
   return c.body(null, 204);
+});
+
+// ふりかえりの視点カードの画像（本文は JPEG のバイト列そのもの）を、Discord の CDN に置き、その URL を返す。
+// 画面は、その URL を Discord の外のブラウザで開き、そこで保存してもらう（スマホでも保存できるように）。
+// DM（dm-image）と違い、Bot がサーバーにいなくても使える。アップロードは、頼んだ本人の Discord のアクセストークン
+// （X-Discord-Token。部屋に入るときと同じもの）で行い、保存しない。画像も保存しない
+app.post("/api/rooms/:roomId/card-link", async (c) => {
+  const room = await findRoom(c);
+  if (room instanceof Response) return room;
+  const token = readToken(c);
+  if (!token) return c.json(error(NOT_A_PLAYER), 401);
+  const accessToken = c.req.header("X-Discord-Token")?.trim();
+  if (!accessToken) return c.json(error(NOT_A_PLAYER), 401);
+  const config = discordConfig(c.env);
+  if (!config) return c.json(error(DISCORD_NOT_CONFIGURED), 503);
+  // 送ってよい人か・送りすぎていないかを、大きな本文を読む前に確かめる（DM と同じ条件・同じ回数の制限）
+  const check = await roomObject(c.env, room.objectId).checkDmImage(token);
+  if (!check.ok) return uploadRejected(c, check.reason, CARD_LINK_CLOSED);
+  const image = await readBody(c, DM_IMAGE_MAX_BYTES);
+  if (!image) return c.json(error("画像が大きすぎます"), 413);
+  if (!jpegSize(image)) {
+    return c.json(error("JPEG の画像を送ってください"), 400);
+  }
+  try {
+    const url = await uploadActivityAttachment(config, accessToken, {
+      bytes: image,
+      filename: SUMMARY_FILENAME,
+    });
+    return c.json({ url } satisfies CardLinkResponse);
+  } catch (e) {
+    console.error("視点カードの画像を Discord に置けませんでした", e);
+    return c.json(error(DISCORD_UNAVAILABLE), 502);
+  }
 });
 
 // Discord のアプリの ID を返す（画面は、これで SDK を始める）。秘密の値ではない
