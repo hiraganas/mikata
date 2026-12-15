@@ -3,7 +3,7 @@ import { TERMS_UPDATED_ON } from "./layout/TermsOfService";
 
 // Discord 版で、利用規約とプライバシーポリシーに同意したことを、端末（Discord の中のブラウザ）に保存する（#171）。
 // 同意した版（両方の最終更新日）を保存し、どちらかを変えたら、次に開いたときにもう一度聞く。
-// サーバーには送らない（プライバシーポリシーの「5. Cookie とアクセス解析」）
+// サーバーには送らない（プライバシーポリシーの「5. Cookieとアクセス解析」）
 
 const CONSENT_KEY = "mikata:consent";
 

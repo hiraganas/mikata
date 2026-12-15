@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 // 設定（トップ画面と、ヘッダーの「設定」。layout/SettingsDialog.tsx）。
 // この端末だけのもので、ブラウザの localStorage に保存する。サーバーにも、ほかの人の画面にも送らない
-// （プライバシーポリシーの「5. Cookie とアクセス解析」）
+// （プライバシーポリシーの「5. Cookieとアクセス解析」）
 
 export type Settings = {
   /** プライバシーモード。ルーム ID を、参加の入力欄でも、部屋に入ったあとでも隠す（配信や画面共有で見えないように） */
