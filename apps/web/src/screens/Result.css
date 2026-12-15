@@ -46,6 +46,14 @@
   margin-block: -8px;
 }
 
+/* Discord の中では「まとめて開く」と「まとめて DM に送信」を並べる */
+.result-save-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* 撮った人の名前と、そのカードの「保存」。ボタンは右に寄せる（PC では写真の右端にそろう） */
 .result-owner-head {
   display: flex;

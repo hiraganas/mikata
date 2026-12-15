@@ -80,7 +80,9 @@
 /* ボタンは右下に置く */
 .save-card-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 12px;
 }
 

@@ -1,6 +1,7 @@
-import { Download, Send } from "lucide-react";
+import { Download, ExternalLink, Send } from "lucide-react";
 import { useState } from "react";
 import type { CardSize } from "../card/cardLayout";
+import type { SaveMethod } from "../card/saveMethod";
 import { IN_DISCORD } from "../discord";
 import { Modal } from "../layout/Modal";
 import "./SaveCardDialog.css";
@@ -9,7 +10,7 @@ const CARD_SIZES: { value: CardSize; label: string; hint: string }[] = [
   {
     value: "auto",
     label: "自動",
-    hint: `投稿された写真に最適な大きさで${IN_DISCORD ? "送信" : "保存"}します`,
+    hint: "投稿された写真に最適な大きさにします",
   },
   {
     value: "square",
@@ -30,17 +31,17 @@ const CARD_SIZES: { value: CardSize; label: string; hint: string }[] = [
 
 type Props = {
   open: boolean;
-  /** 画像を作って、保存・送信しているところか */
-  saving: boolean;
+  /** 画像を作って、保存・送信しているところなら、その方法 */
+  saving: SaveMethod | null;
   /** 保存・送信できなかった理由 */
   error: string | null;
   onClose: () => void;
-  onSave: (size: CardSize) => void;
+  onSave: (size: CardSize, method: SaveMethod) => void;
 };
 
 /**
  * ふりかえりの「保存」で、視点カードの画像の大きさを選ぶポップアップ。
- * Discord の中では画像を端末に保存できないので、「DM に送信」にする
+ * Discord の中では画像を端末に保存できないので、「DM に送信」と「ブラウザで開く」（開いたブラウザで保存する）にする
  */
 export function SaveCardDialog({
   open,
@@ -51,12 +52,9 @@ export function SaveCardDialog({
 }: Props) {
   const [size, setSize] = useState<CardSize>("auto");
   const Icon = IN_DISCORD ? Send : Download;
+  const busy = saving !== null;
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={IN_DISCORD ? "画像を DM に送信" : "画像を保存"}
-    >
+    <Modal open={open} onClose={onClose} title="画像を保存">
       <fieldset className="card-sizes" aria-label="画像の大きさ">
         {CARD_SIZES.map((s) => (
           <label key={s.value} className="card-size">
@@ -79,14 +77,25 @@ export function SaveCardDialog({
         </p>
       )}
       <div className="save-card-actions">
+        {IN_DISCORD && (
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy}
+            onClick={() => onSave(size, "open")}
+          >
+            <ExternalLink size={18} aria-hidden="true" />
+            {saving === "open" ? "作成中…" : "ブラウザで開く"}
+          </button>
+        )}
         <button
           type="button"
           className="btn"
-          disabled={saving}
-          onClick={() => onSave(size)}
+          disabled={busy}
+          onClick={() => onSave(size, "deliver")}
         >
           <Icon size={18} aria-hidden="true" />
-          {saving
+          {saving === "deliver"
             ? IN_DISCORD
               ? "送信中…"
               : "作成中…"

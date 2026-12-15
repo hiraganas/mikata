@@ -103,6 +103,7 @@
 - **視点カードの画像を DM に送るのは `POST /api/rooms/:roomId/dm-image`（本文は JPEG）。** 送る相手は、トークンの参加者か観戦している人の、Discord のユーザー ID だけで、画面からは選べない（ほかの人に送れないように）。ふりかえりのあいだだけ受け付け、本文を読む前に `room.ts` の `checkDmImage` で確かめる。画像は保存しない。
   - Bot が DM を送れるのは、同じサーバーにいる人だけ。Bot のトークンだけで送れ、スコープや権限は足さなくてよい。
   - 送れなかった理由は、Discord のエラーの番号で見分ける（`discord.ts` の `dmRefusalOf`）。50278 は同じサーバーにいない、50007 はその人が受け取らない設定にしている（同じサーバーにいないときにも返ることがあるので、Bot がサーバーにいないと分かっていれば、そちらの理由にする）。
+- **視点カードの画像を、Discord の外のブラウザで開くのは `POST /api/rooms/:roomId/card-link`（本文は JPEG。試作）。** 本文を読む前に、DM と同じ `checkDmImage` で確かめる（回数の制限も同じ）。画像は、頼んだ本人の Discord のアクセストークン（`X-Discord-Token`。部屋に入るときと同じもの。保存しない）で、アクティビティ用の API（`POST /applications/:id/attachment`）に送り、返ってきた一時的な CDN の URL を返す（`discord.ts` の `uploadActivityAttachment`）。Bot のトークンは使わないので、Bot がサーバーにいなくても使える。画像は保存しない。
 - **VC のチャットへの送信は、ゲームを止めない。** 失敗したらログに出すだけで、もう一度は送らない。メンションは送らない（`allowed_mentions: { parse: [] }`）。名前やコメントの Markdown は打ち消してから入れる。
 
 ## 利用状況の統計（TelemetryDeck。決定）

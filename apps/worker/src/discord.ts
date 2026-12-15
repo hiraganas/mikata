@@ -337,6 +337,42 @@ export async function postChannelMessage(
   if (!res.ok) throw await botApiError(res, "チャンネルに送れませんでした");
 }
 
+/** アクティビティ用のアップロード（uploadActivityAttachment）の答え。一時的な CDN の URL が入っている */
+const ActivityAttachmentSchema = z.object({
+  attachment: z.object({
+    url: z.string().startsWith(`${DISCORD_CDN}/`),
+  }),
+});
+
+/**
+ * 画像を、アクティビティ用の API（POST /applications/:id/attachment）で Discord の CDN に置き、URL を返す。
+ * 本人のアクセストークンで呼ぶ（Bot のトークンではない）ので、Bot がサーバーにいなくても使え、
+ * アップロードしたのも本人になる。返る URL は一時的なもの（Discord が決める。期限はドキュメントに書かれていない）
+ */
+export async function uploadActivityAttachment(
+  config: DiscordConfig,
+  accessToken: string,
+  image: { bytes: ArrayBuffer | Uint8Array; filename: string },
+): Promise<string> {
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([image.bytes], { type: "image/jpeg" }),
+    image.filename,
+  );
+  const res = await fetch(
+    `${DISCORD_API}/applications/${config.clientId}/attachment`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+  if (!res.ok)
+    throw await botApiError(res, "画像をアップロードできませんでした");
+  return (await readJson(res, ActivityAttachmentSchema)).attachment.url;
+}
+
 const ErrorBodySchema = z.object({ code: z.number() });
 
 /** Bot として呼んだ API の、失敗した答えをエラーにする */
@@ -540,7 +576,7 @@ export function buildResultMessage(
 }
 
 /** まとめ画像・DM に送る画像の添付ファイルの名前。端末に保存したときの名前にもなる */
-const SUMMARY_FILENAME = "mikata.jpg";
+export const SUMMARY_FILENAME = "mikata.jpg";
 
 /** 視点カードの画像を、本人の DM に送るメッセージ。画像だけを添付する */
 export function buildDmImageMessage(): {

@@ -238,6 +238,7 @@
 - **画像は canvas に描いて、端末の中で作る。** ライブラリ（画面を画像にするものなど）は使わない。カードの絵は `src/card/viewpointCard.ts`、写真・虫眼鏡・アバターの描き方は `src/photo/drawImage.ts`。
 - **並べ方（まとめた画像の列の数）と日時の書き方は `src/card/cardLayout.ts`、大きさを選ぶポップアップは `src/screens/SaveCardDialog.tsx`。** 縦長・横長・正方形は画像の大きさが決まっているので、入りきらなければ、描くときの幅（高さ）を少しずつ広げて入るところを探し、決まった大きさに縮めて書き出す（コメントが多いほど、字が小さくなる）。
 - **Discord の中では、保存の代わりに、自分の DM に送る**（`src/api.ts` の `sendCardToDm`。サーバーは `apps/worker/CLAUDE.md` の「Discord Activity」）。
+- **Discord の中では、「ブラウザで開く」も出す**（`src/discord.ts` の `openCardInBrowser`。試作）。サーバーが Discord に置いた画像の URL を、SDK の `openExternalLink` で開く。どちらで渡すかは `src/card/saveMethod.ts` の `SaveMethod`。
 - **虫眼鏡は、画面と同じ形・同じ割合の大きさで描く。** 形（幅・縦横比・柄の先・レンズの真ん中）は `src/photo/magnifierArt.ts` にまとめ、`src/photo/Magnifier.css` にも同じ値を書いている。どちらかを変えたら、もう一方も直す。
 - **カードの色・文字の大きさ・余白は、ふりかえりの画面のカードに合わせる。** 色は `src/styles.css` の `:root` の変数から読む。文字の大きさなどを画面で変えたら、`viewpointCard.ts` の定数も直す。
 - **描く画像は、同じオリジンのものだけにする**（アプリの中の絵・部屋の写真の object URL・`/discord-cdn` の Discord のアイコン）。外のサイトの画像を描くと、canvas から画像を書き出せなくなるため。Discord の外では、Discord のアイコンの代わりにイラストを描く。
