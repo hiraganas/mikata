@@ -69,7 +69,7 @@
 - `localStorage` の `mikata:settings` に、JSON で保存する（開発サーバーでも。参加者の情報とちがい、タブごとに分ける必要がないため）。画面では `useSettings()` で読み、`updateSettings()` で変える。
 - 高コントラストモードは、`<html>` に `data-high-contrast` を付けて反映する。ふつうの色が一瞬出ないよう、`src/main.tsx` で画面を出す前にも付ける。
 - ルーム ID を隠しているかは `App.tsx` が持ち、ヘッダーと待機画面に渡す。部屋に入るたびに設定の値に戻す。
-- 設定を足したら、プライバシーポリシーの「5. Cookie とアクセス解析」の、保存する設定の説明も直す。
+- 設定を足したら、プライバシーポリシーの「5. Cookieとアクセス解析」の、保存する設定の説明も直す。
 
 ## アバター
 
@@ -131,7 +131,7 @@
 
 - **`vite-plugin-pwa`（中身は Workbox）で、ビルドしたときに Service Worker（`dist/sw.js`）を作る。** 設定は `vite.config.ts`、登録・新しいバージョン・「アプリとして追加」は `src/pwa.ts`。マニフェストは `public/manifest.webmanifest` に書き、プラグインには作らせない（`manifest: false`）。
 - **端末に保存するのは、ビルドした画面のファイルだけ。** HTML・JS・CSS・画像は、Service Worker を入れたときに全部保存する（プリキャッシュ）。フォント（太さと文字の範囲ごとに分かれていて、全部で 6MB ほど）と HEIC の写真を変換する部品（3MB ほど）は、使ったときに保存する（`runtimeCaching`）。
-- **`/api/*` と `/discord-cdn/*` は保存しない。** 写真を端末に残すと、プライバシーポリシーの「自動で消します」と食い違うため。部屋の状態を古いまま出さないため。画面の URL を開いたときに保存した `index.html` を返す仕組み（`navigateFallback`）からも外している。
+- **`/api/*` と `/discord-cdn/*` は保存しない。** 写真を端末に残すと、プライバシーポリシーの「自動的に削除します」と食い違うため。部屋の状態を古いまま出さないため。画面の URL を開いたときに保存した `index.html` を返す仕組み（`navigateFallback`）からも外している。
 - **開発サーバー（`pnpm dev` の `http://localhost:5173`）では登録しない。** 保存したファイルのせいで、変更が反映されなくなるため。Service Worker を確かめるときは、`pnpm dev:worker`（または `pnpm dev`）で起動した `http://127.0.0.1:8787` を開く（ビルドした画面を返す）。オリジンが違うので、`5173` の画面には効かない。
 - **Discord の中では登録しない**（`IN_DISCORD`）。
 - **新しいバージョン:** `registerType: "prompt"` にして、新しい Service Worker は待たせておく。`usePwa().needRefresh` が `true` のとき、トップ画面だけで知らせ、「更新」を押したら `applyUpdate`（待っている Service Worker に切り替えて読み込み直す）。開いたままのアプリでも気づけるよう、1 時間ごとと、アプリに戻ってきたときに、新しいバージョンがあるか確かめる。
