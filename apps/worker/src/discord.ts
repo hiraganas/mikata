@@ -1,4 +1,8 @@
-import { cleanLine, PLAYER_NAME_MAX_LENGTH } from "@repo/shared";
+import {
+  cleanLine,
+  type DiscordBotPermissions,
+  PLAYER_NAME_MAX_LENGTH,
+} from "@repo/shared";
 import { z } from "zod";
 
 // Discord Activity で使う、Discord の API の呼び出しと、入力と出力だけで確かめられる関数。
@@ -44,6 +48,8 @@ export class DiscordApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Discord のエラーの番号（JSON の code）。読めなければ null */
+    readonly code: number | null = null,
   ) {
     super(message);
   }
@@ -226,6 +232,79 @@ export async function fetchBotInGuild(
   }
 }
 
+/** Discord の権限のビット */
+const PERMISSION = {
+  administrator: 1n << 3n,
+  viewChannel: 1n << 10n,
+  sendMessages: 1n << 11n,
+  embedLinks: 1n << 14n,
+  attachFiles: 1n << 15n,
+  connect: 1n << 20n,
+} as const;
+
+/**
+ * Discord が返した、Bot のチャンネルでの権限（GET /channels/:id/permissions/member/:id の答え）を読む。読めなければ null。
+ * この答えは、チャンネルが見えて、VC なら接続もできるときだけ返る。接続のビットは、VC でないチャンネルでは意味がないので見ない
+ */
+export function botPermissionsOf(body: unknown): DiscordBotPermissions | null {
+  const result = z
+    .object({ permissions: z.string().regex(/^\d{1,40}$/) })
+    .safeParse(body);
+  if (!result.success) return null;
+  const bits = BigInt(result.data.permissions);
+  const has = (bit: bigint) => (bits & (bit | PERMISSION.administrator)) !== 0n;
+  return {
+    viewChannel: has(PERMISSION.viewChannel),
+    connect: true,
+    sendMessages: has(PERMISSION.sendMessages),
+    embedLinks: has(PERMISSION.embedLinks),
+    attachFiles: has(PERMISSION.attachFiles),
+  };
+}
+
+/**
+ * 権限を読もうとして 403 が返ったときの、Bot の権限。チャンネルが見えないか、VC に接続できない。
+ * どちらなのかは、チャンネルを読んだときの HTTP のステータス（channelStatus）で見分ける。分からなければ null
+ */
+export function deniedBotPermissionsOf(
+  channelStatus: number,
+): DiscordBotPermissions | null {
+  const unknown = { sendMessages: null, embedLinks: null, attachFiles: null };
+  if (channelStatus >= 200 && channelStatus < 300) {
+    return { viewChannel: true, connect: false, ...unknown };
+  }
+  if (channelStatus === 403) {
+    return { viewChannel: false, connect: null, ...unknown };
+  }
+  return null;
+}
+
+/**
+ * Bot（このアプリ）が、チャンネルで持っている権限。ロールとチャンネルごとの設定を合わせた結果を Discord に聞く。
+ * Bot のユーザー ID は、アプリの ID（Client ID）と同じ。確かめられなければ null
+ */
+export async function fetchBotPermissions(
+  config: DiscordConfig,
+  channelId: string,
+): Promise<DiscordBotPermissions | null> {
+  const headers = {
+    Authorization: `Bot ${config.botToken}`,
+    "User-Agent": BOT_USER_AGENT,
+  };
+  const channel = `${DISCORD_API}/channels/${channelId}`;
+  try {
+    const res = await fetch(
+      `${channel}/permissions/member/${config.clientId}`,
+      { headers },
+    );
+    if (res.ok) return botPermissionsOf(await res.json());
+    if (res.status !== 403) return null;
+    return deniedBotPermissionsOf((await fetch(channel, { headers })).status);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Bot としてチャンネルにメッセージを送る（写真を添付する）。
  * 写真は、payload の attachments と同じ順に並べる（files[0], files[1] … が attachments の id 0, 1 … になる）。
@@ -236,7 +315,7 @@ export async function postChannelMessage(
   config: DiscordConfig,
   channelId: string,
   payload: DiscordMessagePayload,
-  photos: readonly { bytes: ArrayBuffer; filename: string }[],
+  photos: readonly { bytes: ArrayBuffer | Uint8Array; filename: string }[],
 ): Promise<void> {
   const form = new FormData();
   form.append("payload_json", JSON.stringify(payload));
@@ -255,12 +334,99 @@ export async function postChannelMessage(
     },
     body: form,
   });
-  if (!res.ok) {
-    throw new DiscordApiError(
-      `チャンネルに送れませんでした: ${await res.text().catch(() => "")}`,
-      res.status,
-    );
+  if (!res.ok) throw await botApiError(res, "チャンネルに送れませんでした");
+}
+
+/** アクティビティ用のアップロード（uploadActivityAttachment）の答え。一時的な CDN の URL が入っている */
+const ActivityAttachmentSchema = z.object({
+  attachment: z.object({
+    url: z.string().startsWith(`${DISCORD_CDN}/`),
+  }),
+});
+
+/**
+ * 画像を、アクティビティ用の API（POST /applications/:id/attachment）で Discord の CDN に置き、URL を返す。
+ * 本人のアクセストークンで呼ぶ（Bot のトークンではない）ので、Bot がサーバーにいなくても使え、
+ * アップロードしたのも本人になる。返る URL は一時的なもの（Discord が決める。期限はドキュメントに書かれていない）
+ */
+export async function uploadActivityAttachment(
+  config: DiscordConfig,
+  accessToken: string,
+  image: { bytes: ArrayBuffer | Uint8Array; filename: string },
+): Promise<string> {
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([image.bytes], { type: "image/jpeg" }),
+    image.filename,
+  );
+  const res = await fetch(
+    `${DISCORD_API}/applications/${config.clientId}/attachment`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+  if (!res.ok)
+    throw await botApiError(res, "画像をアップロードできませんでした");
+  return (await readJson(res, ActivityAttachmentSchema)).attachment.url;
+}
+
+const ErrorBodySchema = z.object({ code: z.number() });
+
+/** Bot として呼んだ API の、失敗した答えをエラーにする */
+async function botApiError(
+  res: Response,
+  message: string,
+): Promise<DiscordApiError> {
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // JSON でなければ、番号は分からない
   }
+  return new DiscordApiError(
+    `${message}: ${text}`,
+    res.status,
+    ErrorBodySchema.safeParse(body).data?.code ?? null,
+  );
+}
+
+/** Bot とユーザーの DM のチャンネルを開き、ID を返す（もうあれば、同じものが返る） */
+export async function openDmChannel(
+  config: DiscordConfig,
+  userId: string,
+): Promise<string> {
+  const res = await fetch(`${DISCORD_API}/users/@me/channels`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bot ${config.botToken}`,
+      "User-Agent": BOT_USER_AGENT,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ recipient_id: userId }),
+  });
+  if (!res.ok) throw await botApiError(res, "DM を開けませんでした");
+  return (await readJson(res, z.object({ id: SnowflakeSchema }))).id;
+}
+
+/**
+ * DM を送れなかったのが権限のためなら、その理由。ほかの失敗（Discord の不調など）は null。
+ * - noGuild: 同じサーバーに Bot がいない（Bot は、同じサーバーにいる人にしか DM を送れない）
+ * - refused: その人が、サーバーのメンバーからの DM を受け取らない設定にしているか、Bot をブロックしている
+ */
+export type DmRefusal = "noGuild" | "refused";
+
+/** 50278: 同じサーバーにいない。50007: この人には送れない（同じサーバーにいないときにも返ることがある） */
+export function dmRefusalOf(
+  code: number | null,
+  botInGuild: boolean | null,
+): DmRefusal | null {
+  if (code === 50278) return "noGuild";
+  if (code === 50007) return botInGuild === false ? "noGuild" : "refused";
+  return null;
 }
 
 // ---- 名前とアイコン ----
@@ -409,8 +575,23 @@ export function buildResultMessage(
   };
 }
 
-/** まとめ画像の添付ファイルの名前。端末に保存したときの名前にもなる */
-const SUMMARY_FILENAME = "mikata.jpg";
+/** まとめ画像・DM に送る画像の添付ファイルの名前。端末に保存したときの名前にもなる */
+export const SUMMARY_FILENAME = "mikata.jpg";
+
+/** 視点カードの画像を、本人の DM に送るメッセージ。画像だけを添付する */
+export function buildDmImageMessage(): {
+  payload: DiscordMessagePayload;
+  filename: string;
+} {
+  return {
+    filename: SUMMARY_FILENAME,
+    payload: {
+      embeds: [],
+      attachments: [{ id: 0, filename: SUMMARY_FILENAME }],
+      allowed_mentions: { parse: [] },
+    },
+  };
+}
 
 /**
  * 結果のメッセージ（buildResultMessage）のあとに送る、まとめ画像だけのメッセージ。

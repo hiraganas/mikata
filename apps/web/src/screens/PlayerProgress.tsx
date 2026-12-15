@@ -1,25 +1,31 @@
-import type { Player, PlayerId } from "@repo/shared";
+import type { Player, PlayerId, RoomState } from "@repo/shared";
 import { CircleCheck, Unplug } from "lucide-react";
 import { Avatar } from "../avatar/Avatar";
 import "./PlayerProgress.css";
 
 type Props = {
-  players: Player[];
-  /** 自分の参加者 ID */
-  me: PlayerId;
-  /** 終わった人に出す言葉（「投稿済み」など） */
-  doneLabel: string;
-  /** まだの人に出す言葉（「考え中…」など） */
-  workingLabel: string;
+  roomState: RoomState;
+  /** 自分の参加者 ID。観戦している人は渡さない */
+  me?: PlayerId;
 };
 
-/** 投稿・コメントの待ち画面で、みんながどこまで終わったかを出す */
-export function PlayerProgress({
-  players,
-  me,
-  doneLabel,
-  workingLabel,
-}: Props) {
+/** まだ終わっていない人に出す言葉。コメントする写真が 1 枚だけなら、何枚目かは出さない */
+function workingLabel(phase: RoomState["phase"], player: Player): string {
+  if (phase !== "commenting") return "考え中…";
+  const photo = player.commentingPhoto;
+  return photo && photo.total > 1
+    ? `書いています… ${photo.number} / ${photo.total} 枚目`
+    : "書いています…";
+}
+
+/** 投稿・コメントの待ち画面と、観戦している人の画面で、みんながどこまで終わったかを出す */
+export function PlayerProgress({ roomState, me }: Props) {
+  const { phase, mode } = roomState;
+  // アイデアハックの投稿では、写真を出すのはホストだけ
+  const players =
+    phase === "posting" && mode === "ideahack"
+      ? roomState.players.filter((p) => p.isHost)
+      : roomState.players;
   return (
     <ul className="progress-list">
       {players.map((p) => (
@@ -32,7 +38,7 @@ export function PlayerProgress({
           {p.done ? (
             <span className="progress-status done">
               <CircleCheck size={14} aria-hidden="true" />
-              {doneLabel}
+              {phase === "commenting" ? "書き終えた" : "投稿済み"}
             </span>
           ) : !p.connected ? (
             <span className="progress-status">
@@ -40,7 +46,7 @@ export function PlayerProgress({
               切断中
             </span>
           ) : (
-            <span className="progress-status">{workingLabel}</span>
+            <span className="progress-status">{workingLabel(phase, p)}</span>
           )}
         </li>
       ))}

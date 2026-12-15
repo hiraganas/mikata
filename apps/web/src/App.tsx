@@ -23,11 +23,14 @@ import { ExitButton } from "./layout/ExitButton";
 import { Header } from "./layout/Header";
 import { HeaderHelpButton } from "./layout/HelpMenu";
 import { MembersButton } from "./layout/MembersButton";
+import { ReleaseNotesDialog } from "./layout/ReleaseNotesDialog";
 import { SettingsButton } from "./layout/SettingsDialog";
+import { INITIAL_LEGAL_DOC } from "./legalLinks";
 import { MODE_INFO } from "./modes";
 import { clearRoomPhotos } from "./photo/RoomPhoto";
 import { useOnline } from "./pwa";
 import { ReactionLayer, useFloatingReactions } from "./reaction/Reactions";
+import { SHOWS_RELEASE_NOTES } from "./releaseNotes";
 import { isDiscordRoom, type Room } from "./room";
 import { Commenting } from "./screens/Commenting";
 import { ConsentDialog } from "./screens/ConsentDialog";
@@ -125,6 +128,8 @@ export function App() {
   // サーバーが先に知らせてきた、ゲームを中断した理由。待機画面に戻ったときに出す
   const [abortNotice, setAbortNotice] = useState<RoomNotice | null>(null);
   const floating = useFloatingReactions();
+  // 新しいバージョンになって初めて開いたときに出す、変更内容。閉じたら、もう出さない
+  const [releaseNotes, setReleaseNotes] = useState(SHOWS_RELEASE_NOTES);
 
   /** keepSession: 保存した参加者の情報を消さない（別のタブが同じ参加者でつないだときは、そのタブが使っているため） */
   const backToTop = (message = "", keepSession = false) => {
@@ -264,6 +269,11 @@ export function App() {
     if (room && !dev) void leaveRoom(room).catch(() => {});
     backToTop();
   };
+  // 変更内容は、遊んでいる途中には出さない。トップ画面（Discord にはないので、待機画面）で、
+  // 先に答えてもらうもの（再接続するか・ルームの URL での参加）と、URL で開いた文書がないときに出す
+  const canShowReleaseNotes = IN_DISCORD
+    ? roomState?.phase === "lobby"
+    : !room && !saved.pending && !invitedRoomId && !INITIAL_LEGAL_DOC;
   // 開発用の仮の部屋では、サーバーにつながないので、主なボタンで自分の画面だけ次のフェーズに進める
   const send = dev ? () => {} : connection.send;
   // インターネットにつながっていないときは、画面の上に出す（PWA で、つながっていないときに開いたときも）
@@ -418,6 +428,9 @@ export function App() {
             onCancel={() => saved.room && cancelReconnect(saved.room)}
           />
         )}
+      {releaseNotes && canShowReleaseNotes && (
+        <ReleaseNotesDialog onClose={() => setReleaseNotes(false)} />
+      )}
       {promptIntro.intro && (
         <PromptIntro
           key={promptIntro.intro.step}

@@ -1,6 +1,7 @@
 import {
   PHOTO_MAX_BYTES,
   type Photo,
+  postsToDiscordChannel,
   RESULT_SUMMARY_MAX_BYTES,
   type RoomState,
 } from "@repo/shared";
@@ -24,7 +25,11 @@ async function summaryImage(
     const cards = await Promise.all(
       roomState.photos.map((p) => toCardPhoto(room, roomState, p)),
     );
-    const image = await renderAllCardsImage(cards, roomState.prompt);
+    const image = await renderAllCardsImage(
+      cards,
+      roomState.prompt,
+      new Date(),
+    );
     if (image.size <= RESULT_SUMMARY_MAX_BYTES) return image;
     console.error("まとめ画像が大きすぎるので、送りません", image.size);
   } catch (e) {
@@ -51,9 +56,8 @@ export function useResultChannelPost(
     isHost &&
     roomState?.phase === "result" &&
     !roomState.watching &&
-    discord?.canPost === true &&
-    discord.postToChannel &&
-    discord.botInGuild !== false &&
+    !!discord &&
+    postsToDiscordChannel(discord) &&
     roomState.photos.length > 0;
   // 同じ結果で 2 回作らない（部屋の状態が届くたびに呼ばれるため）。「もう一度」で結果が変われば、また送る
   const sentFor = useRef<string | null>(null);

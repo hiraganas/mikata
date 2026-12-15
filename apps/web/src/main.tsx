@@ -8,6 +8,7 @@ import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { prepareDeviceInfo } from "./deviceInfo";
 import { setupPwa } from "./pwa";
 import { applySettings } from "./settings";
 
@@ -16,6 +17,9 @@ applySettings();
 
 // PWA: Service Worker の登録と、「アプリとして追加」の準備（開発サーバーと Discord の中では登録しない）
 setupPwa();
+
+// 利用状況の統計に使う端末の情報を、部屋につなぐ前に読んでおく
+void prepareDeviceInfo();
 
 const root = document.getElementById("root");
 if (!root) {

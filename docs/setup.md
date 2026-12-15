@@ -121,6 +121,24 @@ API トークンの作成と登録は、人にやってもらう（Claude Code �
 
 送りすぎを止める回数の制限（`apps/worker/wrangler.jsonc` の `ratelimits`）は、Cloudflare の Workers の Rate Limiting を使う。ダッシュボードで作っておくものはない。`namespace_id` が、同じ Cloudflare アカウントのほかの Worker と重なっていないことだけ確かめる。
 
+## 新しいバージョンを出す
+
+アプリのバージョンを上げると、使っている人が次に開いたときに、GitHub の Release の本文が「変更内容」として出る。本文はそのまま画面に出るので、使う人が読む文として書く（画像は出ない）。
+
+ふだんの変更は `develop` にためておき、バージョンを上げるときに `main` に入れる（`CLAUDE.md` の「ブランチの流れ」）。
+
+1. `apps/web/src/version.ts` の `APP_VERSION` を上げた PR を、`develop` に入れる（例: `1.1`）。
+2. 手元で `develop` を動かして（`pnpm dev`）、最後まで遊べるか確かめる。
+3. `develop` から `main` への PR を作る（タイトルは `v1.1` など）。説明に、このバージョンで閉じる Issue を `closes #N` でまとめて書く。
+4. CI が通ったら、「Create a merge commit」でマージする。本番にデプロイされる。`develop` は消さない。
+5. GitHub の「Releases > Draft a new release」で、タグを `v1.1`（`v` ＋ 同じ番号）、Target を `main` にし、本文に変更内容を書いて公開する。
+6. `release.yml` が `main` をデプロイし直し、変更内容が画面に入る。
+
+確認: GitHub の「Actions」で、Release を公開したあとの `CI` の `deploy` が成功している。
+
+- 本文をあとから直したときも、自動でデプロイし直す。もう見た人には、もう一度は出ない。
+- バージョンを上げずにデプロイしたとき（ビルド番号だけが変わったとき）は、変更内容は出ない。
+
 ## Discord Activity（一度だけ。Discord のアプリの持ち主がやる）
 
 Discord のボイスチャンネルで、アクティビティとして遊べるようにする設定。Discord Developer Portal（https://discord.com/developers/applications）で、アプリの画面を開いて行う。設定とトークンの扱いは、人にやってもらう（Claude Code はトークンを扱わない）。
@@ -147,6 +165,21 @@ Discord のボイスチャンネルで、アクティビティとして遊べる
 確認: Discord のボイスチャンネルに入り、アクティビティの一覧からこのアプリを開く。はじめての人には許可を求める画面が出て、許可すると待機画面になる（自分の Discord の名前とアイコンが出る）。写真のコメントを開き終えたとき（本人のコメントを発表し、みんなのコメントを全部開いたとき）に、VC のチャットに写真とコメントが届き、続けて、全部を 1 枚にまとめた画像が届く。
 
 - 手元で試すときは、`apps/worker/.dev.vars` に同じ 3 つの値を書いて `pnpm dev:worker` を起動し、`cloudflared tunnel --url http://127.0.0.1:8787` などで公開した URL に、Discord の **Activities > URL Mappings** の `/` を一時的に変える（Vite の `5173` は、知らないホスト名からのアクセスを断るので使わない）。試し終わったら `/` を元に戻す。
+
+## 利用状況の統計（一度だけ。Cloudflare にログインできる人がやる）
+
+プレイ回数などの統計を、TelemetryDeck（Organization の namespace は `com.hiraganas`）に送るための設定。アプリの ID と namespace は `apps/worker/src/telemetry.ts` に書いてある（公開してよい値）。
+
+1. 参加者の ID を元に戻せない文字列に変えるための鍵を作り、Worker に登録する。鍵は画面に出ない。
+
+   ```sh
+   node -e "console.log(crypto.randomBytes(32).toString('hex'))" | pnpm --filter @repo/worker exec wrangler secret put TELEMETRY_HASH_KEY
+   ```
+
+   - **登録は一度だけ。** 変えると、同じ人が別の人として数えられる。
+   - この鍵がないと、統計は送らない（ゲームはそのまま遊べる）。手元の `.dev.vars` には書かない。
+
+確認: 本番で 1 回遊んでから、TelemetryDeck（https://dashboard.telemetrydeck.com）で `Game.started`・`Game.played`・`Game.finished` が届いているか見る。無料プランでは、届くまでに 1 時間から 1 日かかる。送れなかったときは、Cloudflare の Worker のログに「統計を送れませんでした」と出る。
 
 ## この手順書の更新
 

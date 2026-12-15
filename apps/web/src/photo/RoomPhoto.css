@@ -14,6 +14,22 @@
   justify-content: center;
   overflow: hidden;
   container-type: size;
+  /* 拡大のボタン（.room-photo-zoom）と、拡大した箱の位置（usePhotoZoom.ts の offsetLeft）の基準にする */
+  position: relative;
+  /* マウスでドラッグしたときに、写真が選択されたり、写真の残像をつかんだりしないようにする（拡大して動かすときも） */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* 拡大しているあいだは、指で写真を動かすので、写真の上では画面をスクロールさせない（写真の外を触ればスクロールできる） */
+.room-photo.zoomed {
+  touch-action: none;
+  cursor: grab;
+}
+
+.room-photo.zoomed:active {
+  cursor: grabbing;
 }
 
 /* 写真の絵とぴったり同じ大きさの箱。枠に収まる一番大きな大きさにする（--ratio は写真の 幅 / 高さ）。
@@ -25,6 +41,55 @@
   width: min(100cqw, 100cqh * var(--ratio, 1));
   height: min(100cqh, 100cqw / var(--ratio, 1));
   container-type: size;
+  /* 拡大（usePhotoZoom.ts）は、左上を基準に transform で大きくする */
+  transform-origin: 0 0;
+}
+
+/* ＋・−のボタンで拡大したときだけ、ゆっくり動かす（指・ホイールでは、すぐについてくるように動かさない） */
+.room-photo-box.animate {
+  transition: transform 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-photo-box.animate {
+    transition: none;
+  }
+}
+
+/* 拡大の＋・−のボタン。写真と一緒には大きくしないので、枠の右下に置く */
+.room-photo-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+.room-photo-zoom-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.85);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.room-photo-zoom-button:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .room-photo-zoom-button:not(:disabled):hover {
+    filter: brightness(0.9);
+  }
 }
 
 /* 投稿・コメントの写真。画面の高さに余裕があれば下に広げる。ただし、縦は横の 16/9 倍まで */
@@ -67,4 +132,37 @@
   padding: 0 12px;
   color: var(--muted);
   font-size: 13px;
+}
+
+/* 写真を押したら画面いっぱいに出すとき（expandable）の、写真全体を覆う透明なボタン。右下に小さく、広げるアイコンを出す */
+.room-photo-expand {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.room-photo-expand-icon {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.85);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .room-photo-expand:hover .room-photo-expand-icon {
+    filter: brightness(0.9);
+  }
 }

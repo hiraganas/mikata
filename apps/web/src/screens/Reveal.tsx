@@ -157,6 +157,7 @@ export function Reveal({ room, roomState, connected, send, onReact }: Props) {
             postId={photo.id}
             alt={`${cursor.photoIndex + 1} 枚目の写真`}
             className={`${photoSize} appear`}
+            fitMagnifiers
           >
             {markers.map(
               (c) =>

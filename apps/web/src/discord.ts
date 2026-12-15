@@ -1,5 +1,6 @@
 import type { DiscordSDK } from "@discord/embedded-app-sdk";
 import {
+  CardLinkResponseSchema,
   DISCORD_ROOM_CAPACITY,
   DiscordConfigResponseSchema,
   DiscordTokenResponseSchema,
@@ -10,7 +11,6 @@ import {
 } from "@repo/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api";
-import { MODE_INFO } from "./modes";
 import type { Room } from "./room";
 
 // Discord Activity（Discord の VC の中で開いたとき）だけで使うもの。
@@ -214,6 +214,38 @@ export async function openBotInstall(session: DiscordSession): Promise<void> {
     .catch(() => {});
 }
 
+/**
+ * 視点カードの画像を、Discord の外のブラウザで開く（そこで保存してもらう）。
+ * Discord の中では画像を端末に保存できず、Bot からの DM は、Bot と同じサーバーにいる人にしか届かないため。
+ * サーバーが、本人のアクセストークンで画像を Discord の CDN に置き（一時的な URL）、その URL を openExternalLink で開く
+ * （Discord が、開いてよいかを聞く）。openExternalLink は、スマホの Discord でも使える
+ */
+export async function openCardInBrowser(
+  room: Room,
+  image: Blob,
+): Promise<void> {
+  const session = await discordSession();
+  const res = await request(`/api/rooms/${room.roomId}/card-link`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${room.token}`,
+      "X-Discord-Token": session.accessToken,
+      "Content-Type": "image/jpeg",
+    },
+    body: image,
+  });
+  if (!res.ok) {
+    throw new ApiError(
+      await errorMessage(
+        res,
+        "画像を開けませんでした。もう一度試してください。",
+      ),
+    );
+  }
+  const { url } = CardLinkResponseSchema.parse(await res.json());
+  await session.sdk.commands.openExternalLink({ url });
+}
+
 /** Discord の CDN（アイコンの画像）の URL を、アクティビティの中で読める URL にする */
 const DISCORD_CDN = "https://cdn.discordapp.com/";
 
@@ -231,11 +263,9 @@ export function discordCdnUrl(url: string): string {
 
 /** Rich Presence に出す中身（Discord のプロフィールに出る） */
 export type Presence = {
-  /** 1 行目: モード */
+  /** 1 行目: いまの進み具合 */
   details: string;
-  /** 2 行目: いまの進み具合。うしろに Discord が Party の人数（「(3 of 8)」など）を付ける */
-  state: string;
-  /** Party の人数: 参加者の数（観戦している人は数えない）と定員 */
+  /** 2 行目: Party の人数。参加者の数（観戦している人は数えない）と定員 */
   partySize: [number, number];
 };
 
@@ -257,8 +287,7 @@ export function presenceOf(state: RoomState): Presence {
       ? `${PHASE_PRESENCE.reveal}（${state.reveal.photoIndex + 1} / ${state.photos.length} 枚目）`
       : PHASE_PRESENCE[state.phase];
   return {
-    details: MODE_INFO[state.mode].label,
-    state: state.watching ? `観戦中 ・ ${progress}` : progress,
+    details: state.watching ? `観戦中 ・ ${progress}` : progress,
     partySize: [state.players.length, DISCORD_ROOM_CAPACITY],
   };
 }
@@ -284,9 +313,9 @@ export function useDiscordPresence(
           // 0: 「プレイ中」
           type: 0,
           details: presence.details,
-          state: presence.state,
+          // 人数の行には人数だけを出すので、state（人数の前に付く文）は送らない。
           // Party: 同じインスタンス（同じ VC で開いた人たち）を 1 つのパーティーにし、
-          // 人数を「（3 / 6）」のように出す。ID にはインスタンスの ID を使う（部屋の ID は出さない）
+          // 人数を「（3／8）」のように出す。ID にはインスタンスの ID を使う（部屋の ID は出さない）
           party: { id: session.sdk.instanceId, size: presence.partySize },
         },
       })

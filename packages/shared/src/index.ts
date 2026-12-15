@@ -272,11 +272,75 @@ export type SessionToken = z.infer<typeof SessionTokenSchema>;
 
 /**
  * ブラウザごとの ID（32 桁の 16 進数の乱数）。画面が作ってブラウザに保存し、部屋を作る・参加するときに送る。
- * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないためだけに使う。ほかの参加者には送らない
+ * ホストが「このルームでの再参加を許可しない」でキックした人を、同じ部屋に入れないためと、利用状況の統計で同じ人を 2 回数えないために使う。
+ * ほかの参加者には送らない
  */
 export const ClientIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
 export type ClientId = z.infer<typeof ClientIdSchema>;
+
+/**
+ * 使っている端末の情報。利用状況の統計（apps/worker/CLAUDE.md の「利用状況の統計」）だけに使い、ほかの参加者には送らない。
+ * 接続の attachment（2KB まで）に入れるので、短いものだけにする。画面で分からなかったものは入れない
+ */
+export const DeviceInfoSchema = z.object({
+  os: z.enum([
+    "iOS",
+    "iPadOS",
+    "Android",
+    "Windows",
+    "macOS",
+    "ChromeOS",
+    "Linux",
+    "Other",
+  ]),
+  osVersion: z
+    .string()
+    .regex(/^\d{1,5}(\.\d{1,5}){0,3}$/)
+    .optional(),
+  /** 機種（例: Pixel 9、iPhone） */
+  model: z
+    .string()
+    .regex(/^[\w .,()+-]{1,40}$/)
+    .optional(),
+  browser: z.enum([
+    "Chrome",
+    "Edge",
+    "Firefox",
+    "Safari",
+    "Samsung Internet",
+    "Discord",
+    "Other",
+  ]),
+  /** ブラウザの、小数点より前のバージョン */
+  browserVersion: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .optional(),
+  screenWidth: z.number().int().positive().max(20_000),
+  screenHeight: z.number().int().positive().max(20_000),
+  screenScale: z.number().positive().max(20),
+  orientation: z.enum(["Portrait", "Landscape"]),
+  colorScheme: z.enum(["Light", "Dark"]),
+  /** 端末（ブラウザ）の言語（例: ja-JP）と、その言語・地域 */
+  locale: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{2,20}$/)
+    .optional(),
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}$/)
+    .optional(),
+  region: z
+    .string()
+    .regex(/^([A-Z]{2}|\d{3})$/)
+    .optional(),
+  /** アプリのバージョンと、ビルド番号（コミット番号の先頭。開発サーバーでは dev） */
+  appVersion: z.string().regex(/^[\w.-]{1,20}$/),
+  buildNumber: z.string().regex(/^[\w.-]{1,20}$/),
+});
+
+export type DeviceInfo = z.infer<typeof DeviceInfoSchema>;
 
 /** POST /api/rooms（部屋を作る）と POST /api/rooms/:roomId/players（参加する）のリクエスト */
 export const JoinRequestSchema = z.object({
@@ -304,6 +368,15 @@ export const DiscordConfigResponseSchema = z.object({
 });
 
 export type DiscordConfigResponse = z.infer<typeof DiscordConfigResponseSchema>;
+
+/**
+ * POST /api/rooms/:roomId/card-link の答え。視点カードの画像を置いた、Discord の CDN の URL。
+ * 画面は、これを Discord の外のブラウザで開く
+ */
+export const CardLinkResponseSchema = z.object({
+  url: z.string().startsWith("https://cdn.discordapp.com/"),
+});
+export type CardLinkResponse = z.infer<typeof CardLinkResponseSchema>;
 
 /** POST /api/discord/token のリクエスト。SDK の authorize でもらったコード */
 export const DiscordTokenRequestSchema = z.object({
@@ -336,6 +409,49 @@ export const DiscordJoinRequestSchema = z.object({
  */
 export const DISCORD_BOT_PERMISSIONS =
   (1 << 10) | (1 << 11) | (1 << 14) | (1 << 15);
+
+/**
+ * アクティビティを開いたチャンネルで、Bot が持っている権限。VC のチャットに送るには全部要る。
+ * null は、確かめられなかったもの（チャンネルが見えないと、Discord はほかの権限を教えない）
+ */
+export const DiscordBotPermissionsSchema = z.object({
+  /** チャンネルを見る */
+  viewChannel: z.boolean().nullable(),
+  /** 接続。VC のチャットには、これがないと送れない（Bot を追加するときには求めていないので、足りないときだけ画面に出す） */
+  connect: z.boolean().nullable(),
+  /** メッセージを送信 */
+  sendMessages: z.boolean().nullable(),
+  /** 埋め込みリンク */
+  embedLinks: z.boolean().nullable(),
+  /** ファイルを添付 */
+  attachFiles: z.boolean().nullable(),
+});
+
+export type DiscordBotPermissions = z.infer<typeof DiscordBotPermissionsSchema>;
+
+/** Bot の権限が足りないと分かっているか。まだ確かめていない・確かめられなかった（null）だけなら false */
+export function lacksBotPermission(
+  permissions: DiscordBotPermissions | null,
+): boolean {
+  return (
+    permissions !== null && Object.values(permissions).some((p) => p === false)
+  );
+}
+
+/**
+ * ふりかえりに進んだときに、写真とコメントを VC のチャットに送るか。
+ * Bot がサーバーにいない・権限が足りないと分かっているときは、送っても失敗するので送らない
+ */
+export function postsToDiscordChannel(
+  discord: NonNullable<RoomState["discord"]>,
+): boolean {
+  return (
+    discord.canPost &&
+    discord.postToChannel &&
+    discord.botInGuild !== false &&
+    !lacksBotPermission(discord.botPermissions)
+  );
+}
 
 /**
  * Bot（このアプリ）をサーバーに追加する Discord の画面の URL。
@@ -384,6 +500,17 @@ export const PlayerSchema = z.object({
    * commenting は最後の写真で「次へ」を押したこと、reveal と result は「準備OK」を押したこと。ほかのフェーズでは false
    */
   done: z.boolean(),
+  /**
+   * commenting で、まだ書き終えていない人が、いま何枚目の写真にコメントを書いているか
+   * （number は 1 から、total はその人がコメントする写真の数）。ほかのときは null。
+   * 番号だけを送り、どの写真かは送らない
+   */
+  commentingPhoto: z
+    .object({
+      number: z.number().int().positive(),
+      total: z.number().int().positive(),
+    })
+    .nullable(),
 });
 
 export type Player = z.infer<typeof PlayerSchema>;
@@ -404,6 +531,8 @@ export type LeftPlayer = z.infer<typeof LeftPlayerSchema>;
 export const WatcherSchema = z.object({
   id: PlayerIdSchema,
   name: z.string(),
+  /** Discord のアイコンの URL（PlayerSchema の avatarUrl と同じ）。なければ、眠っている鳥の絵を出す */
+  avatarUrl: z.string().nullable(),
   /** 参加を希望しているか（空きができたときと、次のゲームが始まるときに、参加者になる） */
   waiting: z.boolean(),
 });
@@ -440,6 +569,12 @@ export const RESULT_SUMMARY_FIELD = "summary";
  * Discord に Bot が添付できる大きさ（10MB）より小さくする
  */
 export const RESULT_SUMMARY_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * POST /api/rooms/:roomId/dm-image（視点カードの画像を、送った人の Discord の DM に送る）の画像の大きさの上限（バイト）。
+ * 送るのは、まとめ画像か、それより小さい 1 枚ぶんの画像
+ */
+export const DM_IMAGE_MAX_BYTES = RESULT_SUMMARY_MAX_BYTES;
 
 /**
  * POST /api/rooms/:roomId/photos（写真をアップロードする）のレスポンス。
@@ -616,6 +751,8 @@ export const RoomStateSchema = z.object({
        * まだ確かめていないときと、Discord に確かめられなかったときは null
        */
       botInGuild: z.boolean().nullable(),
+      /** Bot の、アクティビティを開いたチャンネルでの権限。サーバーに入っていないとき・確かめられていないときは null */
+      botPermissions: DiscordBotPermissionsSchema.nullable(),
     })
     .nullable(),
   mode: ModeSchema,
@@ -673,7 +810,12 @@ export type RoomState = z.infer<typeof RoomStateSchema>;
 /** クライアント → サーバー */
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   // つないだら最初に送る。トークンで参加者を見分ける（再接続も同じ）
-  z.object({ type: z.literal("hello"), token: SessionTokenSchema }),
+  z.object({
+    type: z.literal("hello"),
+    token: SessionTokenSchema,
+    // 統計に使うだけなので、形が正しくなくても（前のバージョンの画面など）、なかったことにしてつなぐ
+    device: DeviceInfoSchema.optional().catch(undefined),
+  }),
   // lobby: 自分の名前を変える
   z.object({ type: z.literal("rename"), name: PlayerNameSchema }),
   // lobby: ホストがほかの参加者にホストを譲る
@@ -698,7 +840,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   // lobby: Discord の部屋で、ホストが VC のチャットに送るかを選ぶ
   z.object({ type: z.literal("setChannelPost"), enabled: z.boolean() }),
   // lobby: Discord の部屋で、Bot がサーバーに入ったかを確かめ直してもらう（追加の画面から戻ったときなど）。
-  // 誰でも送れる。サーバーは短い間に何度も確かめない
+  // 観戦している人も送れる。画面が自動で送るので、サーバーはエラーを返さない。短い間に何度も確かめない
   z.object({ type: z.literal("checkDiscordBot") }),
   // lobby: ホストが「はじめる」を押す（posting に進む）
   z.object({ type: z.literal("start") }),
@@ -714,6 +856,9 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   }),
   // commenting: 前に書いたコメントを消す（書き直して空にしたとき。コメントなしにする）
   z.object({ type: z.literal("deleteComment"), postId: PostIdSchema }),
+  // commenting: いまコメントを書いている写真を知らせる。ほかの人に「1 / 3 枚目」と出すため。
+  // 写真を出したとき・つなぎ直したときに、画面が自動で送る
+  z.object({ type: z.literal("viewPhoto"), postId: PostIdSchema }),
   // commenting: 最後の写真で「次へ」を押した（書き直しのときは、書き直し終えた）
   z.object({ type: z.literal("finishCommenting") }),
   // commenting: 書き終えたあとで、書き直すために戻る（書き終えていないことに戻す）。
@@ -735,6 +880,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   // step は、押したときに画面に出ていた部屋の状態の step
   z.object({
     type: z.literal("ready"),
+    step: z.number().int().nonnegative(),
+  }),
+  // 「準備OK」の取り消し。押したあと、まだ次に進んでいなければ、押していないことに戻す（誤タップのため）。
+  // step は ready と同じ。いまの step と違えば（もう次に進んだ）、何もしない
+  z.object({
+    type: z.literal("unready"),
     step: z.number().int().nonnegative(),
   }),
   // reveal: リアクションを送る

@@ -35,6 +35,7 @@ export const DEV_STATE: RoomState = {
       avatarUrl: null,
       connected: true,
       done: false,
+      commentingPhoto: null,
     },
   ],
   leftPlayers: [],

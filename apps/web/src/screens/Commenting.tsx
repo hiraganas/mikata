@@ -9,7 +9,7 @@ import {
   type RoomState,
 } from "@repo/shared";
 import { Image as ImageIcon, Lock, Pencil, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { isOverLimit, LimitedTextarea } from "../form/LimitedTextarea";
 import { Screen } from "../layout/Screen";
 import { Magnifier } from "../photo/Magnifier";
@@ -103,6 +103,12 @@ function CommentingForm({
       ? found
       : Math.min(position.index, Math.max(0, photos.length - 1));
   const photo = photos[i];
+  const photoId = photo?.id;
+  // ほかの人に「1 / 3 枚目」と出せるよう、いま書いている写真を知らせる。
+  // 切れているあいだに進んだ分も伝わるよう、つなぎ直したときにも送る
+  useEffect(() => {
+    if (connected && photoId) send({ type: "viewPhoto", postId: photoId });
+  }, [connected, photoId, send]);
   const moveTo = (to: number) => setPosition({ index: to, id: photos[to]?.id });
   // 最後の写真か、書き直しのときは、「次へ」の代わりに「書き終えた」を出す
   const finishing = i === photos.length - 1 || rewrite !== null;
@@ -213,6 +219,7 @@ function CommentingForm({
             alt={`${i + 1} 枚目の写真`}
             className={part ? "fill picking" : "fill"}
             onPick={part ? (p) => update({ point: p }) : undefined}
+            pickedPoint={point}
             // 指・カーソルは柄の先をつかみ、置く場所はレンズの真ん中にする（Discord のアイコンがある人は、虫眼鏡だけの絵）
             pickOffset={tipToLens(!!me?.avatarUrl, size)}
             pickLabel="写真の気になったところに虫眼鏡を置く"
@@ -349,12 +356,7 @@ function CommentingWait({
           PC では、自分が書いたコメントを左、みんなの進み具合を右に並べる */}
       <div className="wait">
         <section className="card wait-side">
-          <PlayerProgress
-            players={roomState.players}
-            me={room.playerId}
-            doneLabel="書き終えた"
-            workingLabel="書いています…"
-          />
+          <PlayerProgress roomState={roomState} me={room.playerId} />
         </section>
         <section className="wait-main my-comments">
           <h2 className="card-title">あなたが書いたコメント</h2>
@@ -368,6 +370,7 @@ function CommentingWait({
                     postId={photo.id}
                     alt={`${i + 1} 枚目の写真`}
                     className="thumb"
+                    expandable
                   >
                     {mine?.point && (
                       <Magnifier

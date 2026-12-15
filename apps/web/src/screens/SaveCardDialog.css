@@ -1,0 +1,92 @@
+/* 保存する画像の大きさを選ぶポップアップ */
+
+.card-sizes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 1 つ分。押せる範囲を広くするため、説明まで全部をラベルにする。説明は名前の下にそろえ、丸の下には入れない */
+.card-size {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+}
+
+/* ブラウザの標準の丸は、選ぶと黒いふちが付くので、自分で描く（選んだら、ふちと中の丸をオレンジにする） */
+.card-size input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  /* 名前の行（15px × 1.55）の真ん中にそろえる */
+  margin: 2px 0 0;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.card-size input::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.card-size input:checked {
+  border-color: var(--accent);
+}
+
+.card-size input:checked::before {
+  background: var(--accent);
+}
+
+/* フォーカスの青緑の枠は出さない。ラジオボタンは、フォーカスのあるものがそのまま選ばれるので、オレンジの丸で分かるため */
+.card-size input:focus-visible {
+  outline: none;
+}
+
+.card-size-text {
+  min-width: 0;
+}
+
+.card-size-label {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.card-size-text .hint {
+  display: block;
+  margin: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-size:hover {
+    background: rgb(0 0 0 / 0.06);
+  }
+}
+
+/* ボタンは右下に置く */
+.save-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.save-card-actions .btn {
+  gap: 6px;
+  min-width: 140px;
+}

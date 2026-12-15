@@ -24,6 +24,7 @@ import {
   PlayerNameSchema,
   PROMPT_INTRO_MS,
   PROMPT_MAX_LENGTH,
+  postsToDiscordChannel,
   REACTION_LIMIT_PER_SECOND,
   REASON_MAX_LENGTH,
   ReasonTextSchema,
@@ -208,6 +209,8 @@ describe("ClientMessageSchema", () => {
       { type: "setCustomPrompt", text: "あ".repeat(PROMPT_MAX_LENGTH) },
     ],
     ["ホストの次へ", { type: "advance", step: 3 }],
+    ["準備OK", { type: "ready", step: 3 }],
+    ["準備OKの取り消し", { type: "unready", step: 3 }],
     ["リアクション", { type: "reaction", kind: "sparkle" }],
     ["ルームに戻る", { type: "returnToLobby" }],
     ["もう一度", { type: "playAgain" }],
@@ -215,6 +218,14 @@ describe("ClientMessageSchema", () => {
     ["Bot の確かめ直し", { type: "checkDiscordBot" }],
   ])("%s を受け付ける", (_, message) => {
     expect(ClientMessageSchema.safeParse(message).success).toBe(true);
+  });
+
+  it("hello の端末の情報は、なくても、形が正しくなくても、つなげるようにする", () => {
+    const hello = { type: "hello", token: "0".repeat(64) };
+    expect(ClientMessageSchema.parse(hello)).toEqual(hello);
+    expect(
+      ClientMessageSchema.parse({ ...hello, device: { os: "知らない OS" } }),
+    ).toEqual({ ...hello, device: undefined });
   });
 
   it.each([
@@ -261,6 +272,7 @@ describe("ClientMessageSchema", () => {
       { type: "setCustomPrompt", text: "あ".repeat(PROMPT_MAX_LENGTH + 1) },
     ],
     ["負の step", { type: "advance", step: -1 }],
+    ["step のない取り消し", { type: "unready" }],
     ["ないリアクション", { type: "reaction", kind: "fire" }],
     ["送るかが真偽値でない", { type: "setChannelPost", enabled: "on" }],
     ["ない種類のメッセージ", { type: "cheat" }],
@@ -398,6 +410,47 @@ describe("discordBotInstallUrl", () => {
 
   it("権限は、チャンネルを見る・メッセージを送信・埋め込みリンク・ファイルを添付", () => {
     expect(DISCORD_BOT_PERMISSIONS).toBe(1024 + 2048 + 16384 + 32768);
+  });
+});
+
+describe("postsToDiscordChannel", () => {
+  const permissions = {
+    viewChannel: true,
+    connect: true,
+    sendMessages: true,
+    embedLinks: true,
+    attachFiles: true,
+  };
+  const discord = {
+    canPost: true,
+    postToChannel: true,
+    botInGuild: true,
+    botPermissions: permissions,
+  };
+
+  it("オンで、Bot がいて、権限がそろっていれば送る", () => {
+    expect(postsToDiscordChannel(discord)).toBe(true);
+  });
+
+  it("確かめられていないだけなら送る", () => {
+    expect(
+      postsToDiscordChannel({
+        ...discord,
+        botInGuild: null,
+        botPermissions: null,
+      }),
+    ).toBe(true);
+  });
+
+  it("送れないと分かっているか、オフなら送らない", () => {
+    for (const change of [
+      { canPost: false },
+      { postToChannel: false },
+      { botInGuild: false },
+      { botPermissions: { ...permissions, attachFiles: false } },
+    ]) {
+      expect(postsToDiscordChannel({ ...discord, ...change })).toBe(false);
+    }
   });
 });
 
