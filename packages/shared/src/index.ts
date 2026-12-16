@@ -192,6 +192,9 @@ export const MODE_PROMPTS: Record<Mode, readonly string[]> = {
     "最近ハマっているもの",
     "休みの日によく行く場所",
     "元気が出るもの",
+    "推してるもの",
+    "みんなにおすすめしたいもの",
+    "地元の写真",
   ],
   ideahack: [
     "もっと便利にできそうなもの",
