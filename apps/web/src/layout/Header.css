@@ -43,6 +43,28 @@
   }
 }
 
+/*
+ * ゲーム中の、いまのモードの名前（進み具合のバーの上の、真ん中）。押せない小さなしるしなので、端まで丸くする。
+ * 高さは 22px。スマホでは 1 画面に収めるので、これより高くするときは、コメントの画面がはみ出さないか確かめる
+ */
+.app-header-mode {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 0;
+}
+
+.app-header-mode-label {
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
