@@ -8,3 +8,8 @@
   margin: 0;
   padding: 0;
 }
+
+/* ヘッダーの歯車から開いたときの「遊び方」のボタン。上の設定の一覧とのあいだを空ける */
+.settings-how-to {
+  margin-top: 20px;
+}
